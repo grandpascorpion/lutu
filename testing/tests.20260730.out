@@ -1,0 +1,25 @@
+========================================================================
+Lutu Core Test Suite Reference - 2026-07-30
+========================================================================
+
+1. Exact Integer Cube Root: VHO [64, 3] hoRoot
+  Result: Right 4
+
+2. Exact Multi-Operand Product Root: VHO [4096, 2, 3] hoRoot
+  Result: Right 4
+
+3. Irrational Root Error Handling: VHO [32, 4] hoRoot
+  Result: Left "Non-integral / irrational root result in Lutu"
+
+4. Pentation Root (manYmMadYphOvU): VHO [5 ^^^ 6, 3125] hoRoot
+  Result: Right ³¹²⁵√(5 ↑↑↑ 6)
+
+5. Hexation Root (manYnMadYphOvU): VHO [5 ^^^^ 6, 3125] hoRoot
+  Result: Right ³¹²⁵√(5 ↑↑↑↑ 6)
+
+6. Low-Level Pentation Degree 2 Reduction: VHO [5, 2] hoPent
+  Result: Right 5 ↑↑ 5
+
+7. Low-Level Hexation Degree 2 Reduction: VHO [6, 2] hoSext
+  Result: Right 6 ↑↑↑ 6
+

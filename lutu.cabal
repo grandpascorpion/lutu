@@ -1,0 +1,111 @@
+cabal-version:      3.8
+name:               lutu
+version:            0.1.0.0
+build-type:         Simple
+
+library
+  hs-source-dirs:      src
+  default-language:    GHC2021
+  exposed-modules:
+      LutuArity
+      LutuDefines
+      LutuMorphemes
+      LutuRepl
+      LutuRevEng
+      LutuSimplify
+      LutuState
+      LutuStateCache
+      LutuStateCore
+      LutuValueMorphemes
+
+  build-depends:
+      base >= 4.17 && <5,
+      containers,
+      mtl,
+      transformers,
+      text,
+      directory,
+      filepath,
+      scotty,
+      split,
+      warp
+
+  ghc-options:
+      -O2
+      -Wall
+      -Wcompat
+      -Widentities
+      -Wincomplete-record-updates
+      -Wincomplete-uni-patterns
+      -Wmissing-export-lists
+      -Wpartial-fields
+      -Wredundant-constraints
+      -Wno-missing-home-modules
+
+executable lutu
+  main-is:             main.hs
+  hs-source-dirs:      src
+  default-language:    GHC2021
+
+  build-depends:
+      base >= 4.17 && <5,
+      lutu,
+      containers,
+      mtl,
+      transformers,
+      text,
+      directory,
+      filepath,
+      scotty,
+      split,
+      warp
+
+  ghc-options:
+      -O2
+      -Wall
+      -Wcompat
+      -Widentities
+      -Wincomplete-record-updates
+      -Wincomplete-uni-patterns
+      -Wmissing-export-lists
+      -Wpartial-fields
+      -Wredundant-constraints
+      -Wno-missing-home-modules
+
+executable lutu-web
+  main-is:          MainWeb.hs
+  hs-source-dirs:   src
+  default-language: GHC2021
+
+  ghc-options: -threaded -rtsopts -with-rtsopts=-N -Wno-missing-home-modules
+
+  other-modules:
+      LutuWeb
+
+  build-depends:
+      base >=4.17 && <5,
+      lutu,
+      scotty <= 0.21, 
+      aeson, 
+      text,
+      directory,
+      filepath,
+      bytestring,
+      containers,
+      mtl,
+      transformers,
+      split,
+      wai-extra,
+      warp >=3.4
+
+test-suite lutu-test
+  type:             exitcode-stdio-1.0
+  main-is:          Spec.hs
+  hs-source-dirs:   test
+  default-language: GHC2021
+  build-depends:
+      base >=4.17 && <5,
+      lutu,
+      hspec,
+      QuickCheck
+

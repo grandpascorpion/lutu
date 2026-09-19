@@ -1,0 +1,18 @@
+expression | show | showDebug
+VHO [VInt 64, VInt 3] hoRoot | Right 4
+VHO [VInt 4096, VInt 2, VInt 3] hoRoot | Right 4
+VHO [VHO [VInt 5, VInt 6] hoPent, VHO [VInt 5, VInt 5] hoExp] hoRoot | Right ³¹²⁵√(5 ↑↑↑ 6)
+VHO [VHO [VInt 5, VInt 6] hoSext, VHO [VInt 5, VInt 5] hoExp] hoRoot | Right ³¹²⁵√(5 ↑↑↑↑ 6)
+VHO [VInt 5, VInt 2] hoPent | Right 5 ↑↑ 5
+VHO [VInt 6, VInt 2] hoSext | Right 6 ↑↑↑ 6
+VHO [VInt 512, VInt 2] hoLog | Right 9
+VHO [VInt 512, VInt 2, VInt 3] hoLog | Right 2
+VHO [VHO [VInt 5, VInt 4] hoTet, VInt 5] hoLog | Right 5 ↑↑ 3
+VHO [VHO [VInt 5, VInt 3] hoPent, VInt 5] hoLog | Right 5 ↑↑ 3124
+VHO [VHO [VInt 5, VInt 6] hoSext, VInt 5] hoLog | Right log₅(5 ↑↑↑↑ 6)
+VHO [VHO [VInt 4, VInt 6] hoPent, VInt 2] hoDiv | Right (4 ↑↑↑ 6) / 2
+VHO [VHO [VInt 4, VInt 6] hoPent, VHO [VInt 4, VInt 5] hoPent] hoDiv | Right (4 ↑↑↑ 6) / (4 ↑↑↑ 5)
+VHO [VInt 10, VInt 2] (VInt 1000000000) | Right 10 ⁹⁹⁹⁹⁹⁹⁹⁹⁷↑ 10
+VHO [VHO [VInt 5, VHO [VInt 10, VInt 3] hoExp] hoExp, VInt 6] hoAdd | Right 5 ^ 1000 + 6
+musOmafna | Right 5 * (10 ⁹⁹⁹⁹⁹⁹⁹⁹⁷↑ 10) + 6 | Right VHO [VHO [VInt 5, VHO [VInt 10, VInt 10] (VInt 999999999)] (VInt 2), VInt 6] (VInt 1)
+tafOmafvan | Right 5 ^ 1000 + 6 | Right VHO [VHO [VInt 5, VHO [VInt 10, VInt 3] (VInt 3)] (VInt 3), VInt 6] (VInt 1)

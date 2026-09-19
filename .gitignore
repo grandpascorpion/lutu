@@ -1,0 +1,17 @@
+dist-newstyle/
+dist/
+*.bak*
+*.o
+*.hi
+.DS_Store
+stash/
+bak/
+debug/
+debug3/
+debug4/
+test.out
+lutu.cache
+yyy
+zzz
+.debug.out
+*.hs.bak*
