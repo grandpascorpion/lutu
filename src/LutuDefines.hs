@@ -15,7 +15,7 @@ module LutuDefines ( ArrayNotationType(..), BindingEntry (..), CommaMode(..), De
                    , hoLog, hoRoot, hoDiv, hoSub, hoAdd, hoMult, hoExp, hoTet, hoPent, hoSext, getHyperOp, getHyperList, getHyperBase, isRealHyperOp, legionLevelVowels
                    , integerSubscriptRep, integerSuperscriptRep
                    , i0, i1, i2, i3, i4, i5, i6
-                   , isExpOrHigher, isHyperExpr, isRange, isFactorial, isInteger, isEllipsis, isNegative, isPositive, isSmallInt, isZero, isXExpr, isSimpleXTerm, needsLegionParens, getAbsValue, isInvalidHORep, getValueType, isDimSep, isRepetitionRange
+                   , isExpOrHigher, isHyperExpr, isRange, isFactorial, isInteger, isEllipsis, isNegative, isPositive, isSmallInt, isZero, isXExpr, isSimpleXTerm, needsLegionParens, getAbsValue, isInvalidHORep, getValueType, isDimSep, isBirdSep, isHyperSepVal, isAngleSepVal, isBEAFNestedSep, isRepetitionRange
                    , getRangeBegin, getRangeEnd, getRangeIncrement, getRangeAPFlag, getRangeHyperOp, isIncompleteRange
                    , integerDisplayLB
                    , isMorphemeAVar, isValueMorpheme
@@ -45,7 +45,7 @@ import qualified Data.Set as S
 --------------------------------------------------------------------------------
 -- ADTs 
 --------------------------------------------------------------------------------
-data ArrayNotationType = Graham | BEAF
+data ArrayNotationType = Graham | BEAF | BAN
   deriving (Eq, Show, Read, Ord)
 
 data Value
@@ -58,12 +58,23 @@ data Value
   | VSig Value
   | VLegn Bool Value Value
   | VSep [Value]
+  | VHyperSep Char Integer
+  | VAngleSep [Value]
   deriving (Eq)
 
 cmp :: Ord a => a -> a -> Ordering
 cmp = compare
 
 instance Ord Value where
+  compare (VHyperSep c1 n1)                    (VHyperSep c2 n2)                    =
+    if c1 == c2 then cmp n1 n2
+    else if c1 == '\\' && c2 == '/' then LT
+    else GT
+  compare (VHyperSep _ _)                      _                                    = GT
+  compare _                                    (VHyperSep _ _)                      = LT
+  compare (VAngleSep a1)                       (VAngleSep a2)                       = cmp a1 a2
+  compare (VAngleSep _)                        _                                    = GT
+  compare _                                    (VAngleSep _)                        = LT
   compare (VSep s1)                            (VSep s2)                            = cmp s1 s2
   compare (VSep _)                             _                                    = GT
   compare _                                    (VSep _)                             = LT
@@ -172,11 +183,12 @@ data CommaMode
   deriving (Eq, Show, Read, Enum, Bounded, Ord)
 
 data DisplayConfig = DisplayConfig
-  { commaMode :: CommaMode
+  { commaMode     :: CommaMode
+  , inNestedArray :: Bool
   } deriving (Eq, Show, Read)
 
 defaultDisplayConfig :: DisplayConfig
-defaultDisplayConfig = DisplayConfig { commaMode = CommaNoArray }
+defaultDisplayConfig = DisplayConfig { commaMode = CommaNoArray, inNestedArray = False }
 
 formatInt :: Bool -> Integer -> String
 formatInt useCommas n
@@ -265,12 +277,26 @@ showVal cfg val = case val of
   VArNo xs arrType                   -> case arrType of
                                           Graham -> showGrahamArrayConfig cfg xs
                                           BEAF   -> showBEAFArrayConfig cfg xs
+                                          BAN    -> showBANArrayConfig cfg xs
 
   VSig v                             -> "σ(" ++ showVal cfg v ++ ")"
 
   VLegn isOp lvl cnt                 -> showLegionRep cfg isOp lvl cnt
 
-  VSep lvls                          -> "(" ++ intercalate "," (map (showVal cfg) lvls) ++ ")"
+  VSep lvls                          -> case lvls of
+                                          [VArNo inner _] ->
+                                            let innerCfg = cfg { inNestedArray = True }
+                                            in "[" ++ formatArrayTermsConfig innerCfg inner ++ "]"
+                                          _               ->
+                                            let (openB, closeB) = if inNestedArray cfg then ("[", "]") else ("(", ")")
+                                            in openB ++ formatSepTermsConfig cfg lvls ++ closeB
+
+  VHyperSep c count
+    | count >= 1 && count <= 3 -> replicate (fromIntegral count) c
+    | count > 3                -> [c] ++ integerSubscriptRep count
+    | otherwise                -> [c]
+
+  VAngleSep lvls                     -> "⟨" ++ formatSepTermsConfig cfg lvls ++ "⟩"
 
 wrapVal :: DisplayConfig -> Value -> String
 wrapVal cfg v = "(" ++ showVal cfg v ++ ")"
@@ -320,15 +346,20 @@ showGrahamArrayConfig cfg xs = case xs of
 showBEAFArrayConfig :: DisplayConfig -> [Value] -> String
 showBEAFArrayConfig cfg xs = "{" ++ formatArrayTermsConfig cfg xs ++ "}"
 
+showBANArrayConfig :: DisplayConfig -> [Value] -> String
+showBANArrayConfig cfg xs = "{" ++ formatArrayTermsConfig cfg xs ++ "}"
+
 formatArrayTermsConfig :: DisplayConfig -> [Value] -> String
 formatArrayTermsConfig cfg xs =
   let cm = commaMode cfg
       elemCfg = if cm == CommaNoArray || cm == CommaAllDisabled
                 then cfg { commaMode = CommaAllDisabled }
                 else cfg { commaMode = CommaNoArray }
-      isLegn (VLegn {}) = True
-      isLegn (VSep {})  = True
-      isLegn _          = False
+      isLegn (VLegn {})     = True
+      isLegn (VSep {})      = True
+      isLegn (VHyperSep {}) = True
+      isLegn (VAngleSep {}) = True
+      isLegn _              = False
       termStrs  = map (showVal elemCfg) xs
       hasCommas = any (elem ',') termStrs
       stdSep = case cm of
@@ -342,6 +373,21 @@ formatArrayTermsConfig cfg xs =
         let sep = if isLegn v1 || isLegn v2 then " " else stdSep
         in s1 ++ sep ++ joinPairs ((v2, s2):rest)
   in joinPairs (zip xs termStrs)
+
+formatSepTermsConfig :: DisplayConfig -> [Value] -> String
+formatSepTermsConfig cfg xs =
+  let isSep (VSep {})      = True
+      isSep (VLegn {})     = True
+      isSep (VHyperSep {}) = True
+      isSep (VAngleSep {}) = True
+      isSep _              = False
+      strs = map (showVal cfg) xs
+      joinSepTerms [] = ""
+      joinSepTerms [(_, s)] = s
+      joinSepTerms ((v1, s1):(v2, s2):rest) =
+        let sep = if isSep v1 || isSep v2 then " " else ","
+        in s1 ++ sep ++ joinSepTerms ((v2, s2):rest)
+  in joinSepTerms (zip xs strs)
 
 showHO :: Value -> String
 showHO (VInt (-4))          = "log"
@@ -560,7 +606,7 @@ numericBaseVarName,  defaultHOLevelVarName, polyTermsHOVarName, polySlotHOVarNam
 --------------------------------------------------------------------------------
 type Result a = Either String a
 
-data TokenShape = C | CV | CVC | CVV | CVVV | CVVVV
+data TokenShape = C | CV | CVC | CVV | CVVV | CVVVV | CVCV
                   deriving (Eq, Show)
 
 getTokenShape :: String -> Maybe TokenShape
@@ -571,6 +617,8 @@ getTokenShape s = case s of
                                           else Nothing
                     (c1:c2:c3:c4:_)    -> if isConsonant c1 && isVowel c2 && isVowel c3 && isVowel c4
                                           then Just CVVV
+                                          else if isConsonant c1 && isVowel c2 && isConsonant c3 && isVowel c4
+                                          then Just CVCV
                                           else Nothing
                     (c1:c2:c3:_)       -> if isConsonant c1 && isVowel c2 && isConsonant c3 
                                           then Just CVC
@@ -584,7 +632,6 @@ getTokenShape s = case s of
                                           then Just C
                                           else Nothing
                     _                  -> Nothing
-                    _                -> Nothing
 
 --------------------------------------------------------------------------------
 -- Value predicates and extractors
@@ -627,7 +674,27 @@ isFactorial _                                            = False
 isDimSep :: Value -> Bool
 isDimSep (VLegn False _ _) = True
 isDimSep (VSep _)          = True
+isDimSep (VHyperSep _ _)   = True
+isDimSep (VAngleSep _)     = True
 isDimSep _                 = False
+
+isBEAFNestedSep :: Value -> Bool
+isBEAFNestedSep (VSep lvls) = any isDimSep lvls
+isBEAFNestedSep _           = False
+
+isHyperSepVal :: Value -> Bool
+isHyperSepVal (VHyperSep _ _) = True
+isHyperSepVal _               = False
+
+isAngleSepVal :: Value -> Bool
+isAngleSepVal (VAngleSep _) = True
+isAngleSepVal _             = False
+
+isBirdSep :: Value -> Bool
+isBirdSep (VHyperSep _ _)    = True
+isBirdSep (VAngleSep _)      = True
+isBirdSep v@(VSep _)         = not (isBEAFNestedSep v)
+isBirdSep _                  = False
 
 isRepetitionRange :: Value -> Bool
 isRepetitionRange (VRng (Just b) e s (Just n) _ _) = s == i0 || b == e
@@ -714,6 +781,9 @@ getValueType (VArNo _ _)             = "Array Notation"
 getValueType (VSig _)                = "Sigma Expr"
 getValueType (VLegn True _ _)        = "Legion Operator"
 getValueType (VLegn False _ _)       = "Dimensional Separator"
+getValueType (VSep _)                 = "Bird Array Separator"
+getValueType (VHyperSep _ _)          = "Hyperseparator"
+getValueType (VAngleSep _)            = "Angle-Bracketed Separator"
 getValueType (VSep _)                = "Dimensional Separator"
 
 ----------------------------

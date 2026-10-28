@@ -4,16 +4,17 @@ module LutuRevEng ( convertValueToLutuExpr, shouldEvalExp, maxSafeExponent, isIn
 
 import Data.Bits
 import Data.List (sort)
-import Data.Char (toUpper)
+import Data.Char (toUpper, isLower, toLower, isUpper)
 import qualified GHC.Integer.Logarithms as L
 import GHC.Exts (Int(I#))
 import qualified Data.Map as M
+import qualified Data.Set as S
 
 import LutuDefines ( ArrayNotationType(..), Value(..)
-                   , altCons, asIsVowel, hoConnVowel, powAsIsVowel, digitChars, powerChars, isConsonant, refCons
+                   , altCons, asIsVowel, hoConnVowel, powAsIsVowel, digitChars, powerChars, isConsonant, isVowel, isCVC, refCons
                    , convertToDigits
                    , getIntegerValue, isInteger, hoExp, hoMult, legionLevelVowels
-                   , minEvalPower, maxDigitBuildingPower )
+                   , minEvalPower, maxDigitBuildingPower, validInitialPhonemeSet )
 
 type PairMaybes = (Maybe String, Maybe Value)
 
@@ -37,33 +38,228 @@ convertValueToLutuExprImpl v perfFlag =
         Nothing -> (Nothing, Nothing)
     -- For the time being, comment out any optimizations for legion level morphemes:
     VHO vs (VLegn isOp (VInt 1) (VInt 1))                      -> formatVLegn vs isOp (VInt 1) (VInt 1)
-    VHO _  (VLegn {})                                          -> (Nothing, Nothing)
+    VHO vs (VLegn isOp lvl cnt)                                -> formatVLegn vs isOp lvl cnt
+    VSep lvls                                                  -> formatVSep lvls
+    VHyperSep c count                                          -> formatVHyperSep c count
+    VAngleSep lvls                                             -> formatVAngleSep lvls
+    VLegn isOp lvl cnt                                         -> formatVLegnToken isOp lvl cnt
     VArNo [VInt 3, VInt 3, VInt 4, VInt 64] Graham              -> (Just "jy", Nothing)
     VArNo vs arrType                                           -> formatVArNo vs arrType
     VHO vs ho | not (null vs), all isInteger vs, isInteger ho  -> formatVHO (map getIntegerValue vs) ho perfFlag -- different logic if it is a 10
     _                                                          -> (Nothing, Nothing)
 
 formatVArNo :: [Value] -> ArrayNotationType -> PairMaybes
-formatVArNo vs BEAF =
-  case formatTermsWithKo vs of
-    Just terms -> let str = joinMorphemes terms ++ "by"
-                  in (Just str, Nothing)
-    Nothing    -> (Nothing, Nothing)
 formatVArNo vs Graham =
   case formatTermsWithKo vs of
     Just terms -> let str = joinMorphemes terms ++ "jy"
                   in (Just str, Nothing)
     Nothing    -> (Nothing, Nothing)
+formatVArNo vs _ =
+  let isDimSep (VLegn False _ _) = True
+      isDimSep (VSep _)          = True
+      isDimSep (VHyperSep _ _)   = True
+      isDimSep (VAngleSep _)     = True
+      isDimSep _                 = False
+      hasSep = any isDimSep vs
+      vsTrimmed = case reverse vs of
+                    (VInt 2 : sep : restRev) | isDimSep sep -> reverse (sep : restRev)
+                    _                                       -> vs
+      suffix = if hasSep then "" else "by"
+  in case formatArrayTerms vsTrimmed of
+       Just terms -> let str = joinMorphemes terms ++ suffix
+                     in (Just str, Nothing)
+       Nothing    -> (Nothing, Nothing)
+
+canCapitalizeFirst :: String -> Bool
+canCapitalizeFirst t =
+  length t >= 2 && isLower (head t) && (S.member t validInitialPhonemeSet || t == "jy")
+
+capitalizeFirst :: String -> String
+capitalizeFirst (c:cs) = toUpper c : cs
+capitalizeFirst []     = []
+
+levelToVowel :: Integer -> Maybe Char
+levelToVowel n = lookup n [ (val, ch) | (ch, val) <- legionLevelVowels ]
+
+formatVSep :: [Value] -> PairMaybes
+formatVSep [VInt 1] = (Just "hy", Nothing)
+formatVSep [VInt l]
+  | l >= 2 && l <= 10 =
+      case levelToVowel l of
+        Just v  -> (Just ("hy" ++ [v]), Nothing)
+        Nothing -> (Nothing, Nothing)
+formatVSep [VInt l1, VInt l2]
+  | l1 >= 1 && l1 <= 10 && l2 >= 2 && l2 <= 10 =
+      case (levelToVowel l1, levelToVowel l2) of
+        (Just v1, Just v2) ->
+          let v2' = if v1 == v2 then 'y' else v2
+          in (Just ("hy" ++ [v1, v2']), Nothing)
+        _ -> (Nothing, Nothing)
+formatVSep [VInt l1, VInt l2, VInt l3]
+  | l1 >= 1 && l1 <= 10 && l2 >= 1 && l2 <= 10 && l3 >= 2 && l3 <= 10 =
+      case (levelToVowel l1, levelToVowel l2, levelToVowel l3) of
+        (Just v1, Just v2, Just v3) ->
+          let s = if v1 == v2 && v2 == v3 then [v1, 'y', v3]
+                  else if v1 == v2        then [v1, 'y', v3]
+                  else if v2 == v3        then [v1, v2, 'y']
+                  else                         [v1, v2, v3]
+          in (Just ("hy" ++ s), Nothing)
+        _ -> (Nothing, Nothing)
+formatVSep [VArNo inner _] =
+  let isDimSep (VLegn False _ _) = True
+      isDimSep (VSep _)          = True
+      isDimSep (VHyperSep _ _)   = True
+      isDimSep (VAngleSep _)     = True
+      isDimSep _                 = False
+      innerTrimmed = case reverse inner of
+                       (VInt 2 : sep : restRev) | isDimSep sep -> reverse (sep : restRev)
+                       _                                       -> inner
+  in case formatArrayTerms innerTrimmed of
+    Just terms ->
+      let termsCap = case terms of
+                       (t:ts) | canCapitalizeFirst t -> capitalizeFirst t : ts
+                       _                             -> "bo" : terms
+      in (Just (joinMorphemes (termsCap ++ ["hY"])), Nothing)
+    Nothing    -> (Nothing, Nothing)
+formatVSep [param] =
+  case convertValueToLutuExpr param of
+    (Just pStr, _) -> (Just (joinMorphemes [pStr, "hyY"]), Nothing)
+    _              -> (Nothing, Nothing)
+formatVSep params
+  | length params >= 2 =
+      case formatArrayTerms params of
+        Just pTerms ->
+          let pTermsCap = case pTerms of
+                            (t:ts) | canCapitalizeFirst t -> capitalizeFirst t : ts
+                            _                             -> "bo" : pTerms
+          in (Just (joinMorphemes (pTermsCap ++ ["hY"])), Nothing)
+        Nothing -> (Nothing, Nothing)
+formatVSep _ = (Nothing, Nothing)
+
+formatVHyperSep :: Char -> Integer -> PairMaybes
+formatVHyperSep '\\' 1 = (Just "gYe", Nothing)
+formatVHyperSep '\\' 2 = (Just "gYu", Nothing)
+formatVHyperSep '\\' 3 = (Just "gYa", Nothing)
+formatVHyperSep '\\' c
+  | c >= 4 && c <= 10 =
+      case levelToVowel c of
+        Just v  -> (Just ("gY" ++ [v]), Nothing)
+        Nothing -> (Nothing, Nothing)
+  | c > 10 =
+      case convertValueToLutuExpr (VInt c) of
+        (Just s, _) -> (Just (joinMorphemes [s, "gYy"]), Nothing)
+        _           -> (Nothing, Nothing)
+formatVHyperSep '/' 1 = (Just "hYe", Nothing)
+formatVHyperSep '/' 2 = (Just "hYu", Nothing)
+formatVHyperSep '/' 3 = (Just "hYa", Nothing)
+formatVHyperSep '/' c
+  | c >= 4 && c <= 10 =
+      case levelToVowel c of
+        Just v  -> (Just ("hY" ++ [v]), Nothing)
+        Nothing -> (Nothing, Nothing)
+  | c > 10 =
+      case convertValueToLutuExpr (VInt c) of
+        (Just s, _) -> (Just (joinMorphemes [s, "hYy"]), Nothing)
+        _           -> (Nothing, Nothing)
+formatVHyperSep _ _ = (Nothing, Nothing)
+
+formatVAngleSep :: [Value] -> PairMaybes
+formatVAngleSep lvls =
+  case formatArrayTerms lvls of
+    Just terms ->
+      let innerStr = joinMorphemes terms
+      in case terms of
+           (t1:rest) | canCapitalizeFirst t1 ->
+             (Just (capitalizeFirst t1 ++ joinMorphemes rest ++ "gY"), Nothing)
+           _ ->
+             (Just ("bo" ++ innerStr ++ "gY"), Nothing)
+    Nothing -> (Nothing, Nothing)
+
+formatVLegnToken :: Bool -> Value -> Value -> PairMaybes
+formatVLegnToken isOp lvl cnt =
+  let p = if isOp then "ly" else "dy"
+      q = if isOp then "ny" else "ry"
+  in case (lvl, cnt) of
+       (VInt 1, VInt 1) -> (Just p, Nothing)
+       (VInt l, VInt 1) | l >= 2 && l <= 10 ->
+         case levelToVowel l of
+           Just v  -> (Just (p ++ [v]), Nothing)
+           Nothing -> (Nothing, Nothing)
+       (VInt 1, VInt c) | c >= 2 && c <= 10 ->
+         case levelToVowel c of
+           Just v2 -> (Just (p ++ ['e', v2]), Nothing)
+           Nothing -> (Nothing, Nothing)
+       (VInt l, VInt c) | l >= 2 && l <= 10 && c >= 2 && c <= 10 ->
+         case (levelToVowel l, levelToVowel c) of
+           (Just v1, Just v2) ->
+             let v2' = if v1 == v2 then 'y' else v2
+             in (Just (p ++ [v1, v2']), Nothing)
+           _ -> (Nothing, Nothing)
+       (lVal, VInt 1) ->
+         case convertValueToLutuExpr lVal of
+           (Just lStr, _) -> (Just (joinMorphemes [lStr, p ++ "Y"]), Nothing)
+           _              -> (Nothing, Nothing)
+       (lVal, VInt c) | c >= 2 && c <= 10 ->
+         case (convertValueToLutuExpr lVal, levelToVowel c) of
+           ((Just lStr, _), Just vc) -> (Just (joinMorphemes [lStr, p ++ ['Y', vc]]), Nothing)
+           _                         -> (Nothing, Nothing)
+       (VInt 1, cVal) ->
+         case convertValueToLutuExpr cVal of
+           (Just cStr, _) -> (Just (joinMorphemes [cStr, q]), Nothing)
+           _              -> (Nothing, Nothing)
+       (VInt l, cVal) | l >= 2 && l <= 10 ->
+         case (levelToVowel l, convertValueToLutuExpr cVal) of
+           (Just vl, (Just cStr, _)) -> (Just (joinMorphemes [cStr, q ++ [vl]]), Nothing)
+           _                         -> (Nothing, Nothing)
+       (lVal, cVal) ->
+         case (convertValueToLutuExpr lVal, convertValueToLutuExpr cVal) of
+           ((Just lStr, _), (Just cStr, _)) ->
+             case formatTermsWithKo [lVal, cVal] of
+               Just paramTerms -> (Just (joinMorphemes (paramTerms ++ [q ++ "Y"])), Nothing)
+               Nothing         -> (Just (joinMorphemes [lStr, cStr, q ++ "Y"]), Nothing)
+           _ -> (Nothing, Nothing)
 
 -- Comment out optimizations for legion level morphemes before we can seriously address them
 formatVLegn :: [Value] -> Bool -> Value -> Value -> PairMaybes
-formatVLegn vs isOp (VInt 1) (VInt 1) =
-  let morpheme = if isOp then "ly" else "dy"
-  in case formatTermsWithKo vs of
-       Just terms -> let str = joinMorphemes (terms ++ [morpheme])
-                     in (Just str, Nothing)
-       Nothing    -> (Nothing, Nothing)
-formatVLegn _ _ _ _ = (Nothing, Nothing)
+formatVLegn vs isOp lvl cnt =
+  case (formatTermsWithKo vs, formatVLegnToken isOp lvl cnt) of
+    (Just terms, (Just opMorph, _)) ->
+      let str = joinMorphemes (terms ++ [opMorph])
+      in (Just str, Nothing)
+    _ -> (Nothing, Nothing)
+
+formatArrayTerms :: [Value] -> Maybe [String]
+formatArrayTerms [] = Just []
+formatArrayTerms [v] =
+  case convertValueToLutuExpr v of
+    (Just s, _) -> Just [s]
+    _           -> Nothing
+formatArrayTerms (v1:v2:rest) =
+  let cV (a:b:xs) = a : toUpper b : xs
+      cV s        = s
+      endsInCons s = not (null s) && isConsonant (last s)
+  in case convertValueToLutuExpr v1 of
+       (Just s1, _) ->
+         case formatArrayTerms (v2:rest) of
+           Just (s2:restTerms) ->
+             case (v1, v2) of
+               (VInt _, VInt _) | endsInCons s1 -> Just (s1 : cV s2 : restTerms)
+               (VInt i1, VInt i2) | abs i1 >= 10 || abs i2 >= 10 ->
+                 if not (null s1) && isVowel (last s1)
+                 then Just (s1 : s2 : restTerms)
+                 else Just (s1 : "ko" : s2 : restTerms)
+               (VInt _, VSep _) ->
+                 if endsInCons s1 then Just (s1 : cV s2 : restTerms) else Just (s1 : s2 : restTerms)
+               (VInt _, VHyperSep _ _) ->
+                 if endsInCons s1 then Just (s1 : cV s2 : restTerms) else Just (s1 : s2 : restTerms)
+               (VInt _, VAngleSep _) ->
+                 if endsInCons s1 then Just (s1 : cV s2 : restTerms) else Just (s1 : s2 : restTerms)
+               (VInt _, VLegn _ l c) | not (isInteger l && getIntegerValue l <= 10 && isInteger c && getIntegerValue c <= 10) ->
+                 if endsInCons s1 then Just (s1 : cV s2 : restTerms) else Just (s1 : s2 : restTerms)
+               _ -> Just (s1 : s2 : restTerms)
+           Just [] -> Just [s1]
+           Nothing -> Nothing
+       _ -> Nothing
 
 formatTermsWithKo :: [Value] -> Maybe [String]
 formatTermsWithKo [] = Just []
@@ -73,29 +269,33 @@ formatTermsWithKo [v] = case convertValueToLutuExpr v of
 formatTermsWithKo (v1:v2:rest) =
   case convertValueToLutuExpr v1 of
     (Just s1, _) ->
-      let sep = if needsKo v1 v2 then ["ko"] else []
+      let sep = if needsKo v1 v2 s1 then ["ko"] else []
       in case formatTermsWithKo (v2:rest) of
            Just restTerms -> Just (s1 : sep ++ restTerms)
            Nothing        -> Nothing
     _            -> Nothing
   where
-    needsKo (VInt i1) (VInt i2) = abs i1 >= 10 || abs i2 >= 10
-    needsKo _         _         = False
+    needsKo (VInt i1) (VInt i2) s1 =
+      if not (null s1) && isVowel (last s1)
+      then False
+      else abs i1 >= 10 || abs i2 >= 10
+    needsKo _         _         _  = False
 
 joinMorphemes :: [String] -> String
 joinMorphemes [] = ""
-joinMorphemes (x:xs) = x ++ go (lastCons x) xs
+joinMorphemes (x:xs) = x ++ go (borderCons x) xs
   where
-    lastCons s = case filter isConsonant s of
-                   [] -> '0'
-                   cs -> last cs
+    borderCons s = case filter isConsonant s of
+                     [] -> '0'
+                     cs -> if isCVC s then last cs else head cs
     go _ [] = ""
     go prevC (m:ms)
-      | not (null m), isConsonant (head m), head m == prevC =
-          let m' = altCons : tail m
-          in m' ++ go (head m) ms
+      | not (null m), isConsonant (head m), toLower (head m) == toLower prevC =
+          let c' = if isUpper (head m) then toUpper altCons else altCons
+              m' = c' : tail m
+          in m' ++ go (borderCons m') ms
       | otherwise =
-          m ++ go (if null (filter isConsonant m) then prevC else last (filter isConsonant m)) ms
+          m ++ go (borderCons m) ms
 
 candCrit :: Integer -> Integer -> Bool
 candCrit b e = if e == 1

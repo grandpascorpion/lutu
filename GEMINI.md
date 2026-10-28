@@ -1,244 +1,343 @@
-# Lutu Project Rules & Guidelines
+# Lutu — Master Architectural & Operational Specification (`GEMINI.md`)
 
-- **Project Name**: Lutu
-- **Location**: `/Users/fred/dev/haskell/Lutu`
+This document is the authoritative specification for the **Lutu** programming language, symbolic evaluator, and **Lutu Studio Pro** Web Audio / A/V Studio environment. All architectural invariants are organized by domain below.
 
-## Core Rules & Conventions
-- **UI & App Accuracy**: Be 100% certain and precise when recommending actions, menu options, and UI buttons for the Antigravity App / IDE (`+ New Conversation`, sidebar project icons, etc.).
-- **Morpheme Structure**: At this point, Lutu only consists of 1-letter and 2-letter morphemes (CV, CVV, C, CC morpheme shapes).
-- **File Backups**: Always create a `<filename>.<timestamp>.bak` file before making any code modifications.
-- **Clarification**: Ask 3-5 clarifying questions (or list open questions in implementation plans) if not 99% sure of what to implement.
-- **Interconnectedness & Mandatory Pre-Presentation Verification**: Always verify the interconnectedness of the different buttons, sliders, and behaviors across both UI and audio engine. Every button, slider, toggle, dialog, and interactive control across all modal consoles, header bars, and channel strips must be tested and verified to work properly via end-to-end browser tests before code is released or presented to the user.
-- **Mandatory Pre-Assertion Verification Invariant**: Every assertion made regarding the program's functionality, UI behavior, REPL command shortcuts, sound synthesis, or audio engine must be tested, executed, and verified end-to-end beforehand through live automated test scripts (CDP / browser tests / test suites), and re-verified immediately whenever any modification is made to the code. No claim of functionality may be made in user responses without live verification evidence proving that the feature executes without runtime exceptions, errors, or audio stalls.
-- **Additive Changes**: By default, change requests are additive; they should not remove or break any existing functionality.
-- **Zero-Clipping Invariant**: Nothing in the user interface can be clipped. All tooltips, popups, menus, labels, indicators, and buttons must remain 100% visible and unclipped under all circumstances (using `overflow: visible`, smart upward/downward boundary flipping, and high `z-index`).
-- **Scrollbar & Slider Bar Avoidance**: Scrollbars / slider bars must be avoided if at all possible across all modals, consoles, channel strips, and containers. Layouts, responsive heights, and compact paddings must ensure all controls and content fit seamlessly in a single shot without triggering unwanted vertical or horizontal scrollbars.
-- **Canonical Simplification**: Ensure all sub-expressions are recursively canonicalized via `canonicalize` / `canonicalHOFactorization` across all `VHO` operations (`hoAdd`, `hoMult`, `hoExp`, etc.).
-- **Continuous Test Suite Preservation**: Continuously amass and maintain a robust suite of test cases (in `test/Spec.hs` and test fixtures), saving every approved result, rule, and edge case as we proceed to prevent regressions.
+---
 
-## Logarithm Rules & Identities
-- **Rule 2a**: `log_v (v) = 1` for any valid positive expression `v`.
-- **Rule 2b**: `log_v (v ^ x) = x`.
-- **Rule 2c**: `log_v (v ^^ x) = v ^^ (x - 1)` (or `v` if `x - 1 = 1`).
-- **Rule 2d**: `log_v (f(v) * g(v)) = log_v(f(v)) + log_v(g(v))` for products of matching log terms.
-- **Rule 3 (Tetration Log Identity)**: `log_(b ^^ q) (b ^^ r) = b ^ (b ^^ (r - 2) - b ^^ (q - 2))` for `q < r`.
-- **Hexation Rule (`h >= hoHex`)**: Hexation expressions `x ^^^^ e` where `e > 2` are not reduced. They return `log_b (b (h) e)` unreduced.
-- **Base Incompatibility**: `log_b (b' ...)` for coprime integer bases (e.g. log base 8 of base 5) returns `Error: Only integral logarithms are allowed`.
+## 1. Core Operational & Workflow Rules
 
-## State, Morphemes & Notation Rules
-- Hyperoperation evaluation results are saved to `nonSimpleValues` in `LutuState.hs` so referral morphemes (`ra`, `re`, `ro`, `ru`) load complete expressions (e.g. `5 ^^^^ 6`).
-- **Graham Array Notation (`g`)**:
-  - Uses a lowercase `g` prefix (e.g. `g64`, `g57`).
-  - If `g` precedes an integer (`VInt n`), the number is always displayed without commas (e.g. `g1000`, `g57`), regardless of global comma mode settings.
-  - If `g` precedes any non-integer value or compound expression (`v`), the expression is enclosed in parentheses: `g(expr)` (e.g. `g(5 ^ 5)`).
-  - General Graham arrays with custom terms format as `{...}ᵍ`.
-- **Morpheme `jy` (Graham's Number & Subexpressions)**:
-  - `jy` represents Graham's number itself (`g64`) and is a valid initial morpheme for top-level expressions (`jy` evaluates to `g64`).
-  - `jy` may also be capitalized (`Jy`) as the valid start of a subexpression (e.g. `maJypa`).
-  - `jy` is explicitly allowed in `validInitialPhonemeSet` (unlike operators `by`, `dy`, `ly`, `ny`, `po`, `ry`, `x`, `ga`).
+1. **Mandatory Consultation**: Always consult this master `GEMINI.md` file before beginning to answer a question in any conversation.
+2. **Response Timestamp**: Always print out the current timestamp (`YYYYMMDD:HH:MM:SS`) at the very beginning of every response.
+3. **Single-Backup-Per-Response Rule**: Always back up a text file before editing or removing it (e.g., `x.txt` $\to$ `x.txt.bak.20260815:07:18:25`). Back up each modified file only **once** within a single response.
+4. **File Rename Logging**: Whenever renaming a file, always add an entry in a `README` file in the destination directory indicating that file `"x"` has been renamed to `"y"`.
+5. **Silent Background Scripts**: Do not output any message in the chat when scheduled or background status report scripts finish on disk. Output a response to the user only when the user explicitly asks a question or requests an update in chat.
+6. **Population Completion Restraint**: Do not state that all terms for $n \le 1\text{M}$ have been populated or 100% completed in responses unless explicitly requested by the user.
+7. **Proactive Automated Testing**: Be proactive with testing and ensure everything works retroactively. Any code change must be verified via automated tests before presenting it to the user.
+8. **HTML Structural & Tag Balance Verification**: Before announcing that any layout change has been completed successfully, verify the structural validity and tag balance of the HTML.
 
-## Sound & Audio Engine Constraints
-- **Expression-Driven Audio**: All audio playback is strictly deterministic and generated only as a direct result of evaluating valid Lutu expressions (and their mathematical values).
-- **No Sound on Empty / Initial State**: When sound mode is toggled (`🔊 On` or `🏗️ Build`), no audio or default expression (e.g. `'lutu'`) should ever be automatically scheduled or synthesized if no valid expressions have been entered/evaluated. The audio engine must remain in a silent waiting state until a valid expression is submitted.
-- **Error Silence**: Invalid expressions or errors must never trigger audio playback.
-- **Scale Precedence & Override**: A scale change in a Song FX window (`layer.scaleKey`) strictly overrules the global Master Scale setting exclusively for that song track. If set to `auto`, it inherits the Master Scale.
-- **Build Mode Gain Invariants**:
-  - `Easy` mode: newly evaluated build layers initialize with `0%` volume (`volumeMult = 0.0`), allowing deliberate mix introduction.
-  - `Half` mode: newly evaluated build layers initialize with `50%` volume (`volumeMult = 0.5`).
-- **Auto-Pan Audio & Visual Modulation**: Auto-Pan on Master and individual track layers must use dedicated Web Audio LFO oscillators (`autoPanLFO`) routed through gain depth nodes (`autoPanLFOGain`) into `StereoPannerNode.pan`. When Auto-Pan is toggled ON/OFF or parameters (Duration, Width) are modified, both audio modulation and 60fps channel strip needle indicators (`#mStripPanNeedle`, `#trkPanNeedle_${idx}`) must update immediately and synchronously.
-- **Experimental & Surprise Sound Textures & Soundscapes**: Deterministically support rich procedural texture modulations and physical acoustic soundscapes (Tibetan Gyuto tantric overtone chant, thunder and lightning atmospheric shockwaves, rain with stochastic micro-droplets, howling whistling wind gusts, enhanced multi-call whale songs, menacing industrial metal percussion, Frank Zappa-style polyrhythmic tuplets with rosewood acoustic marimba, Whitehouse/Japanoise noise bursts, Texas Chainsaw drones, animal screeches, eerie swamp formants, and isorhythmic talea/color cycles). All sound effects support parameter micro-variations and strict `destNode` audio routing.
-- **Deterministic Song Soundscape Triggering**: All procedural and physical acoustic soundscapes (`:monks`, `:thunder`, `:rain`, `:wind`, `:whale`, `:metal`, `:zappa`, and experimental textures) must be integrated into the deterministic song measure generator (`generateSongStructure`) for evaluated expressions/values across all magnitude classes (`vint`, `vho_moderate`, `vho_massive`, `vlegn`). They must trigger sparingly and musically across prime measures and cadences while routing strictly through `layerDestNode` to ensure complete mute/solo/volume isolation.
-- **Menacing Industrial Metal Standard**: Metallic percussion (`playLoudMetallicPercussion`) must synthesize aggressive industrial acoustics: heavy sub-bass machine/hammer impact transients ($95\text{ Hz} \to 32\text{ Hz}$ drop), dark inharmonic steel modal clusters ($[1.0, 1.414, 1.732, 2.236, 2.828, 3.605, 4.795, 6.283, 8.414]$) with detuned beating pairs, screeching metal friction transient layers, and waveshaping saturation/overdrive. It is strictly prohibited from using gentle, clean pure-sine bell modes.
-- **Whale Song Trigger Reliability & Harmonic Presence**: Whale song vocalization (`playWhaleSongVocalization`) must maintain 100% trigger reliability and audible presence across all 4 organic call patterns (soaring sweeping arcs, deep mournful sub-harmonic moans, echolocation clicks with rising calls, and stepped harmonic glissandos). All call patterns must use rich multi-harmonic oscillator sources with formant tracking and sub-harmonic body resonance to prevent narrow-band filter attenuation or silent dropouts.
-- **Polyrhythmic & Metric Zappa Marimba Model**: Frank Zappa-style marimba synthesis (`playZappaMarimbaTuplets`) must feature high rhythmic complexity: compound shifting and nested tuplets (11:4, 13:8, 7:4, 5:4, 9:8), sudden metric modulations, syncopated rest/accent groupings, wide acrobatic interval leaps ($\pm 11$, $\pm 13$, $\pm 17$ semitones), chromatic/Lydian dominant runs, and two-handed multi-register polyrhythms with rosewood bar physical acoustics.
-- **Wind Sound Multi-Model Micro-Variations**: The howling wind synthesis model (`playHowlingWind`) must support 4 distinct procedural atmospheric models with micro-variations: Mountain Blizzard (dual narrow-band resonant whistles $Q=20\text{--}28$ with $3.5\text{ Hz}$ LFO flutter), Desert Sandstorm (swirling bandpass vortex $Q=14$ sweeping $600\text{ Hz}\to 2400\text{ Hz}$), Eerie Cavern Cavity (sub-bass cavity rumble $45\text{--}110\text{ Hz}$ with resonant hollow tube tones), and Arctic Gale Gust (fast-attack explosive burst with descending whistling vortex).
-- **Mandatory Pre-Presentation Restart Verification**: The `[🔄 Restart]` button in the A/V Studio header, `:restart`, and `:r` commands must immediately reset and reschedule all active song tracks and ambient layers from Measure 1, Beat 1 (`nextBeatTime = now + 0.05s`) with un-muted gain and fresh audio connections. This functionality must be verified end-to-end via automated CDP test suites before presenting any release to the user.
-- **Multi-Instance Independent Reacto Tracks**: Clicking `[🤖 Reacto]` must instantiate a new independent, indexed Reacto track (`🤖 Reacto 1`, `🤖 Reacto 2`, `🤖 Reacto 3`, ...) with a unique timestamp-based randomized seed (`Date.now() + Math.random() * 10000`). Each Reacto track maintains its own independent prime meter, melodic counterpoint voice, audio node subgraph, and channel strip in the A/V Studio mixer.
-- **Reacto Volume Sensitivity**: Reacto counterpoint responds strictly relative to the audible volume of other tracks. If other tracks are at 0% or low gain, Reacto remains completely silent.
-- **Unconditional Scheduler Step Advance**: The Web Audio clock scheduler must advance `nextBeatTime = beatTime + stepDur` on every cycle for all tracks (including silent/Reacto cycles) to prevent infinite scheduler stalls.
-- **REPL Preset Audio Synthesis**: `:techno` and `:mary` create full first-class layers in `activeSongLayers` with deterministic bass, drum, and melodic synthesis routed through per-track audio nodes.
-- **REPL Soundscape Preview Commands & Auto-Sound Enablement**: All REPL preview commands (`:monks`, `monks`, `:gyuto`, `gyuto`, `:thunder`, `thunder`, `:lightning`, `lightning`, `:rain`, `rain`, `:wind`, `wind`, `:whale`, `whale`, `:metal`, `metal`, `:anvil`, `anvil`, `:zappa`, `zappa`, `:marimba`, `marimba`) must be registered in both `LutuRepl.hs` (returning clean terminal status messages) and `LutuWeb.hs` (dispatched in `alterAudioForReplCommand`). When any soundscape or audio layer shortcut is entered, if sound mode is currently inactive, it must automatically activate sound mode (`selectSoundMode('on')`) and synthesize the preview note/soundscape without throwing any runtime errors.
-- **Song Track Volume as Ratio of Master & Zero Floor**: All audio synthesis for any track layer (including `:techno`, `:mary`, and ambient expressions) must route through `layer.gainNode`. Track volume sliders (`#trkVolSlider_${idx}`, `#insTrkVolSlider_${idx}`) and numeric inputs must support full zero floor (`min='0'`). Track audible gain is a strict ratio of `layer.layerGain * masterVolume`; when a track volume is set to 0, it is 100% silent.
-- **Moog 24dB VCF Zero Defaults**: In both Master FX and Track FX modules, Moog VCF Cutoff and Resonance controls must default to `0` with `min='0'`. When Cutoff is `0` or Moog is inactive, the filter remains transparent (20,000 Hz bypass).
-- **A/V Studio Restart Functionality**: The `[🔄 Restart]` button in the A/V Studio header must immediately restart and reschedule all active song tracks and ambient layers from Measure 1, Beat 1 (`nextBeatTime = now + 0.05s`) with un-muted gain and fresh audio node connections without disturbing the active sound mode selection.
-- **Master FX vs Track FX Layout Symmetry Invariant**: The structural layout, 3-column grid geometry, header control bar (Presets: Cosmic, Warm Tape, Cavern, Clean, Reset; Actions: Fullscreen, Close), module sequencing (Performance/Spatial $\to$ Reverb/Delay $\to$ Moog/Tape $\to$ Phaser/Chorus $\to$ Vibrato/Tremolo $\to$ 5-Band EQ), and control alignments of Song Track FX modals must match the Master FX modal console identically.
-- **Song Track Mute, Solo & Generator Audio Isolation Invariant**:
-  - Muting a song track (`[A]` -> `[M]`) or deselecting it during solo mode (`[S]`) must immediately set its `layer.gainNode` gain to `0.0` (full zero floor) with instant `gain.value = 0.0` assignment and `gain.setValueAtTime(0.0, audioCtx.currentTime)`.
-  - In `scheduleSongLayerBeat`, when `layer.isMuted` is true or when another track is soloed and `!layer.isSolo`, synthesis of new notes, percussion, chords, and texture oscillators must be skipped early while clock and beat progression (`nextBeatTime`, `currentBeat`, `currentMeasure`) continue unconditionally in `finally` to guarantee zero drift and instant in-sync resumption when unmuted.
-  - All procedural synth voice and effect generators (`playAmbient70sVoice`, `playAmbientPadChord`, `playCeremonialGong`, `playAggressiveTechnoSuperimposedLayer`, `playMaryHadALittleLambSuperimposedLayer`, `playAfricanPercussionLayer`, `playWestAfricanCowbell`, `playDjembeDrum`, and all experimental noise/vocal textures) must route exclusively to the provided `destNode` parameter (`layer.gainNode`). They are strictly prohibited from establishing direct, unattenuated side-connections to master effects (`reverbConvolver`, `bbdTapeDelay`, `dubDelay`, `overdriveShaper`, `masterLimiter`), ensuring 100% audible silence when a track is muted or set to 0% volume.
-  - Always define helper functions `playAnalogSynthesizerNote`, `playWalkingBassLine`, and `playIsorhythmLayer` to prevent runtime `ReferenceError` exceptions during track beat scheduling.
-- **Special Prompts as Independent DAW Tracks Rule**: Whenever a special prompt is entered in the REPL (`:techno`, `:mary`, `:monks`, `:gyuto`, `:thunder`, `:lightning`, `:rain`, `:wind`, `:whale`, `:metal`, `:anvil`, `:zappa`, `:marimba`, `:isorhythm`, `:iso`, `:ligeti`, `:penderecki`, `:choir`, `:cloud`, `:spooky`, `:whitehouse`, `:japanoise`, `:texas`, `:ipanema`, `:theremin`, `:glassslide`, `:whammybar`), it must create or reactivate an independent, first-class track layer in `activeSongLayers`. The track must immediately appear in the A/V Studio DAW mixer with its dedicated channel strip, controls (`[A/M]` mute, `[S]` solo, `[✕]` remove, `[FX]` Track FX modal, Volume, Speed, Pan), and Web Audio DSP node subgraph. When a track is muted or set to 0% volume, its audio must be 100% silenced.
-- **Special Prompt Track Uniform Tempo & Volume Standard**: Whenever a special prompt is entered (`:techno`, `:mary`, `:monks`, `:gyuto`, `:thunder`, `:lightning`, `:rain`, `:wind`, `:whale`, `:metal`, `:anvil`, `:zappa`, `:marimba`, `:isorhythm`, `:iso`, `:ligeti`, `:penderecki`, `:choir`, `:cloud`, `:spooky`, `:whitehouse`, `:japanoise`, `:texas`, `:ipanema`, `:theremin`, `:glassslide`, `:whammybar`), the newly created track layer must inherit the exact same initial volume and tempo standards as any regular evaluated track:
-  1. **Uniform Volume Standard**: `layer.layerGain` must initialize to `0.80` in standard mode, `0.0` in `Easy` build mode, and `0.50` in `Half` build mode, with `layer.gainNode.gain` immediately synchronized. Initial sound preview and scheduled beats must route exclusively through `layer.gainNode` without hardcoded static volume overrides.
-  2. **Uniform Tempo Standard**: `layer.bpm` must inherit the active master tempo (`masterBpmValue || 60`), without forcing arbitrary hardcoded track BPM overrides. All pattern pulses, beat subdivisions, and rhythmic playback must advance at the standard track tempo (`layer.bpm || masterBpmValue || 60`).
-- **Special Audio Prompts as Song Fodder Standard**: All special procedural audio prompts and their synthesized instruments/textures (`:stockhausen`, `:cage`, `:techno`, `:mary`, `:monks`, `:gyuto`, `:thunder`, `:lightning`, `:rain`, `:wind`, `:whale`, `:metal`, `:anvil`, `:zappa`, `:marimba`, `:isorhythm`, `:iso`, `:ligeti`, `:penderecki`, `:choir`, `:cloud`, `:spooky`, `:whitehouse`, `:japanoise`, `:texas`, `:shining`, `:hat`, `:ipanema`, `:theremin`, `:glassslide`, `:whammybar`, and parameter seed variations 1..99) are eligible and designated as modular sound material ("fodder") for procedural song generation (`generateSongStructure`). The song generator may incorporate any of these sound engines as downbeat accents, rhythmic tuplet inserts, melodic/counterpoint voices, atmospheric textures, or cadence transitions within evaluated mathematical song tracks, provided that all generated audio routes strictly through the parent track's `layer.gainNode` (`destNode`) to guarantee complete mute, solo, and volume isolation.
+---
 
-## A/V Studio Header & Dialog Layout Rules
-- **Line 1 Ordering**: `[🔊 A/V Studio]` -> Sound Modes (`[🔊 On]`, `[🏗️ Build]`, `[🔄 Restart]`, `[🧹 Purge]`, `[🔈 Off]`) -> `Build: [Half (50%)] [Easy (Vol 0)]` -> `[⛶ Fullscreen]` -> `[✕ Close]`. (Fullscreen and Close are strictly positioned to the right of Easy).
-- **Line 2 Ordering**: `[🎨 Visuals]` -> `[🤖 Reacto]` -> `[💾 Save Settings]` -> `[📂 Load Settings]` -> `[⏺️ Record]` / `[⏹️ Recording]`.
-- **Recording & Settings Dialog Invariant**:
-  - The Record button on Line 2 is the only visible record control (inline filename input is removed).
-  - Clicking `[⏺️ Record]` opens a filename prompt dialog; during capture, the button transforms into `[⏹️ Recording]` (active/pulsing). Clicking it again stops capture and brings up the native OS directory / file save window (or download) and a pop-up confirmation displaying the saved file name.
-  - Save and Load buttons are labeled `💾 Save Settings` and `📂 Load Settings`.
-  - `💾 Save Settings` triggers the native OS directory / file save window (`window.showSaveFilePicker`) when supported, enabling direct folder and file selection.
-  - **Unified Studio Directory**: `💾 Save Settings`, `📂 Load Settings`, and `⏺️ Record` must utilize the File System Access API with a unified directory ID (`id: 'lutu_studio_directory'`) so that file dialogs open in the same default directory across all sessions.
-  - **100% Save & Load Roundtrip Integrity**: Saving studio settings to JSON and loading them back in must flawlessly restore all master controls, audio modes, theme, history, and individual track layer states (Volume, Speed, Pitch, Pressure, Scale, Auto-Pan, Moog, Tape, Phaser, Chorus, Vibrato, Tremolo, EQ, Reverb, Delay) with zero runtime exceptions (e.g. `updateSpeed` must be fully implemented).
+## 2. Lutu Language, Algebra & Symbolic Evaluator (`src/LutuDefines.hs`, `src/LutuMorphemes.hs`, `src/LutuState.hs`, `src/LutuSimplify.hs`)
 
-## Channel Strip Density & FX Modal Geometry
-- **Vertical Button & Widget Alignment**: In the A/V Studio, starting at the `[A/M]` buttons, all buttons, sliders, indicators, and labels between the `MASTER` strip and all individual Track strips must align vertically using fixed grid columns.
-- **Narrow Strip Heights**: Master and Track strips must use compact vertical padding (`padding: 4px 10px;`) and vertical grid alignment to maximize track visibility.
-- **A/V Studio Height**: The studio modal card must be tall (`height: 82vh; max-height: 92vh;`) with scrollable track list `#activeSongTracksPanel` allowing multiple tracks to remain visible without page scrolling.
-- **Song Strip Tooltips & Upward Positioning**: Channel title tooltips must use `position: absolute; z-index: 99999; pointer-events: none;` and must never be clipped by parent containers or screen borders. While the Master strip tooltip opens downward (`top: calc(100% + 4px); bottom: auto;`), all Track layer tooltips must open upward (`bottom: calc(100% + 4px); top: auto;`) or flip dynamically to ensure 100% visibility for bottom song layers without extending container scroll dimensions.
-- **Centered FX Buttons**: FX buttons must be compact with text centered horizontally and vertically (`display: inline-flex; align-items: center; justify-content: center;`).
-- **Master & Track FX Geometry & No-Scroll Invariant (3-Column Layout)**: All controls, levers, and effect modules in Song FX and Master FX modal windows must fit completely within the window in a single view without any scrolling ("visible in one shot"). The window must be wide (1180px–1240px / 96vw) and structured with a compact 3-column control grid layout across all effect modules (Performance/Scale, Spatial/Auto-Pan, Reverb/Delay, Moog VCF/Tape Drive, Phaser/Chorus, Vibrato/Tremolo, and 5-Band EQ). The window height dynamically expands (`max-height: 94vh;`) as necessary to avoid vertical scrollbars while fully displaying every control.
-- **Universal Performance Controls (Pressure, Pitch, Speed, Volume, Scale)**: Both Master FX and Song FX modal consoles must include all primary performance parameters with full, clear labels: Volume (% slider + number), Speed/Tempo (% slider + number), Pitch (cents slider/numeric ±2400), Note Pressure (10%–200% slider + number), and Scale selector.
-- **Widget Minimalism**: Never include a slider or input control in a window if it is redundant or unnecessary.
-- **Pitch Control Standard**: Pitch transposition in Master and Track FX consoles must use a -2 to +2 octave continuous slider (defaulting to 0) two-way synced with a numeric cents input (±2400 cents, 1200 cents/octave). Do not use individual semitone button arrays.
+### 2.1 Core Digit, Power & Hyperoperation System
+Lutu expressions are constructed from consonant-vowel-final morphemes (`TokenShape`: `CV`, `CVV`, `CVF`, `CVVF`, `CVVV`, `CVVVV`):
+- **Base-10 Digits (`CV` / `CVF` / truncated `C`)**:
+  - Single-vowel digits (`a` / `u` / `e` / `i` / `o` / `A` / `U` / `E` / `I` / `O` depending on series):
+    - `1` (`k`), `2` (`d`), `3` (`s`), `4` (`p`), `5` (`m`), `6` (`n`), `7` (`h`), `8` (`g`), `9` (`b`).
+  - Powers of 10 (`j<v>`): `ja` ($10^1$), `ju` ($10^6$), `je` ($10^2$), `ji` ($10^3$), `jo` ($10^9$), `jA` ($10^4$), `jU` ($10^5$), `jE` ($10^7$), `jI` ($10^8$), `jO` ($10^{10}$).
+- **Hyperoperations (`VHO [Value] Value`)**:
+  - A trailing truncated consonant or final consonant specifies the hyperoperation level applied across pending values on `workingSeq` (or `y<v>` for explicit hyperoperation indices: `+` ($1$), `*` ($2$), `^` ($3$), `^^` ($4$), `^^^` ($5$), etc.).
 
-## Audio Engine, Sync & Waves Visual States
-- **Sync Button Visual State**: The `[🔗 Sync]` button must glow/light up when active and dim when inactive. When active, changes to Master Volume, Tempo, Pitch, Scale, Pressure, Reverb, and Delay continuously propagate to all dependent tracks.
-- **Waves Button Visual State**: The main navigation button is permanently labeled `Waves` (or `🌊 Waves`), glowing/lit when active (default) and dimmed when toggled off.
+### 2.2 Array Notations: Graham (`jy`), BEAF / Legion (`by`, `dy*`, `ry*`, `ly*`, `ny*`, `xy*`, `po`), and Bird's Array Notation (`hy*`)
 
-## Visuals & Output Window Invariants
-- **Main Output Visuals Verification**: Whenever modifications or enhancements are made to the UI layout, Web Audio engine, or modal consoles, always verify that the animations in the main output window (the undulating background waves/streaks canvas `#outputStreaksCanvas` and the evaluation Little Man character) remain fully active, uncorrupted, and functional across all sound modes (`🔊 On`, `🏗️ Build`, `🔈 Off`).
-- **Waves Persistence Across Screens & Toggles**: The background undulating waves canvas (`#outputStreaksCanvas`), phosphor streaks, and Little Man evaluator animations must persist across all screen transitions and modal open/close actions. Toggling the `🌊 Waves` button OFF must completely clear the canvas, and toggling it back ON must immediately resume smooth rendering without requiring page reload. Canvas dimensions must dynamically track the container and never collapse or clip during modal transitions.
-- **Continuous Waves Rendering When Highlighted & Immortal Self-Healing Loop**: Whenever the `🌊 Waves` button is active/highlighted, the background canvas waves, phosphor streaks, and Little Man animations must render continuously across all screen states, modal transitions, and project loads without interruption. The animation loop must be guarded by a `try ... catch ... finally` requestAnimationFrame cycle and a periodic scheduler watchdog (`Date.now() - lastWaveFrameTime > 250`) that automatically resumes rendering if any frame drop occurs.
-- **REPL Isorhythm Preview Shortcut**: The REPL shortcuts `:isorhythm`, `isorhythm`, `:iso`, and `iso` must be registered in both `LutuRepl.hs` and `LutuWeb.hs`. When triggered, if sound is inactive, it must automatically activate sound mode (`selectSoundMode('on')`) and synthesize a multi-measure fourteenth-century isorhythmic demonstration combining a repetitive talea rhythm cycle and a rotating color pitch set.
-- **Phosphor Green Sliders Standard**: All range slider controls (`input[type='range']`, `.fx-slider`, `.track-vol-slider`, `.eq-slider`) across Master FX, Song Track FX, and mixer channel strips must be styled with uniform phosphor green (`accent-color: var(--accent-color);` where `--accent-color` is `#00ff66` / `#00cc55`).
-- **Song FX Feature Union Invariant (Superset of Master FX)**: The Song Track FX console must represent a complete feature **union** (superset) of all Master FX capabilities plus track-specific parameters (Volume, Speed/Tempo, Pitch Cents ±2400, Note Pressure 10%–200%, Scale override, Center Pan, Auto-Pan Duration & Width, Reverb Send, Delay Send, Moog Cutoff & Res, Tape Drive, Phaser Mix & Speed, Chorus Mix & Rate, Vibrato Depth & Rate, Tremolo Depth & Rate, and 5-Band Parametric EQ) with full dual control (both continuous slider and synced numeric input). Under no circumstances may controls or capabilities be removed or reduced to an intersection when styling Song FX.
-- **Universal Dual-Control Slider & Numeric Input Standard**: Every slider that can be adjusted across the application (Master FX modal, Song Track FX modal, A/V Studio mixer channel strips, Master & Track 5-Band Parametric EQ modules, and Visualizer controls) must be paired with a small numeric text input window. The slider and numeric input must maintain instantaneous, bidirectional two-way real-time synchronization: dragging the slider updates the numeric input box, and typing/stepping in the numeric input box immediately updates the slider position and underlying Web Audio DSP / visual parameters without runtime exceptions.
-- **100% Verified Save & Load Settings Roundtrip Invariant**: Saving studio settings to JSON and loading them back in (`saveStudioProject` and `loadStudioProject`) must execute with 100% roundtrip fidelity and zero runtime errors. All setter functions (including `updateSpeed`, `updateVolume`, `updateMasterPan`, `updateMasterTempo`, `updateMasterPitch`, `updateMasterScale`, `updateMasterPressure`, `updateReverbAmount`, `updateDelayAmount`, `updateTrackPan`, `updateTrackEQ`, etc.) must be fully defined and verified via automated CDP browser tests that perform a full Save -> Mutate -> Load -> State Verification cycle.
-- **Aesthetic Non-Interference Invariant**: Visual improvements, bug fixes, or performance enhancements must never introduce unprompted creative or aesthetic modifications (such as cross-hatched patterns, diagonal streaks, or unrequested visual themes) without explicit user initiation and direction. The core aesthetic (such as clean, organic undulating sine waves with phosphor glows) must be preserved in its pure intended form while maintaining bulletproof execution stability.
-- **Atomic Project Loading & 100% I/O Audio Liveness Invariant**: File I/O operations (`💾 Save Settings`, `📂 Load Settings`, `⏺️ Record`, File System Access pickers, and project imports/exports) must never disrupt, suspend, or kill audio playback. `loadStudioProject` / `applyLoadedProjectJson` must execute as an atomic transaction: the project JSON schema and sound settings must be validated prior to modifying or clearing active song layers. If a loaded file is corrupt or invalid, it must gracefully notify the user via UI warning without terminating active audio playback. All file picker promises and dialog closures must include post-I/O `audioCtx.resume()` hooks and a global window `focus` handler to immediately resume Web Audio if suspended by native OS dialogs.
-- **4-Digit Numeric Text Input Sizing Standard**: Every numeric input box paired with a continuous slider across Master FX, Song Track FX, 5-Band Parametric EQ modules, mixer channel strips, and visualizer settings must have a minimum width of 50px (`min-width: 50px; width: 52px; box-sizing: border-box;`) so that 4-digit numbers plus signs and decimal values (e.g. `±2400`, `12000`, `400%`, `-12.5`) are fully displayed without horizontal truncation or clipping.
-- **Pristine Output & Anti-Distortion Headroom Invariant**: All master audio routing must pass through a dedicated soft-knee peak limiter prior to `audioCtx.destination` to prevent digital DAC clipping from multi-track summing, 5-band EQ boosts, or overdrive. Individual synth voice and effect gains must maintain balanced headroom for crystal-clear fidelity.
-- **Strict Colon-Prefixed Soundscape Prompt Syntax**: All special REPL audio preview commands (`:techno`, `:mary`, `:monks`, `:gyuto`, `:thunder`, `:lightning`, `:rain`, `:wind`, `:whale`, `:metal`, `:anvil`, `:zappa`, `:marimba`, `:isorhythm`, `:iso`, `:ligeti`, `:penderecki`, `:choir`, `:cloud`, `:spooky`, `:whitehouse`, `:japanoise`, `:texas`) must strictly require a leading colon. Non-colon bare words (e.g. `rain`, `wind`, `whale`) must never intercept REPL evaluation as audio commands.
-- **Song Thematic Unity & Anti-Darting Invariant**: Generated songs must maintain cohesive melodic and pad themes. Soundscape effects must not dart rapidly between conflicting textures from measure to measure, triggering only at major cadences with low probability.
-- **Vibrato & Tremolo DSP Audibility Standard**: Master and Track Vibrato (pitch LFO $\pm 50\text{--}150\text{ cents}$) and Tremolo (VCA modulation depth up to $90\%$) must be fully connected in the Web Audio graph and audibly prominent across all synthesized voices.
-- **Studio Recording Fade-In & Fade-Out Standard**: The recording capture dialog must feature configurable Fade In and Fade Out numeric controls (defaulting to 5.0 seconds each) applied via smooth envelopes to exported WAV audio recordings.
-- **Logarithmic Waves Tempo Scaling Standard**: Background undulating sine waves speed must scale logarithmically relative to minimum tempo 20 BPM ($S(T) = S_{\text{base}} \cdot (1.0 + \ln(\max(20, T) / 20) / \ln(400 / 20))$), guaranteeing that tempo 20 runs at exactly half the speed of tempo 400.
-- **3D Terrain Creature Elegance, Archetypes, Forward Journey & Legend Controls Standard**: 3D terrain wireframe creatures in the visualizer feature 5 distinct procedural body archetypes (Quadruped Strider Cyber Beast, Hexapod Arachnid Stalker, Mantis Striker Raptor, Cyber Rover Multi-Wheel Chassis, and Serpentine Leviathan Wyrm) rather than uniform caterpillars. Each creature features articulated limbs, scanning visors or multi-eye clusters, and dynamic gait animation. Furthermore, creatures start off larger right in front of the view window ($Z \approx zNear + 12$, high scale), advance forward along the terrain vanishing in the distance towards the horizon ($Z \to zFar + 20$, `fadeAlpha` decreasing to 0), and then reset seamlessly back to the front, with forward progression and stride rate scaled by track tempos (`progressRate = 0.045 * tempoFactor`). Parallel lane offsets converge towards the horizon vanishing point, keeping all creatures centered on the terrain without clipping. On the Visuals screen (`#visualizerModal`), a header button (`#btnToggleVisualizerLegend`) and a corner checkbox next to the sensitivity slider (`#visualizerLegendCheckbox`) toggle the on-screen track legend HUD overlay. In fullscreen mode, the legend is strictly disabled and hidden on canvas, with both the button and checkbox disabled (`disabled = true`, dimmed opacity) until fullscreen mode is exited.
-- **Ligeti / Penderecki Microtonal Choral Cloud Synthesis Model**: Procedural soundscape engine must support dense micropolyphonic choral clouds (`:ligeti`, `:penderecki`, `:choir`, `:cloud`, `:spooky`) synthesizing multi-formant vocal vowels, slow microtonal glissandos ($\pm 15\text{--}45\text{ cents}$), and deep spatial reverberation.
-- **North-South Waves & Little Man Visual Invariant**: The background `#outputStreaksCanvas` visualizer (toggled by the `🌊 Waves` button) consists exclusively of North-South vertical streaming phosphor waves/streaks (flowing top-to-bottom) and the evaluation Little Man character (stick figure floating in a white inner tube with hollow top hat, hat-tipping gesture, varied expressions, and dangling legs). Lateral (horizontal East-West) waves across the screen or bottom border are strictly prohibited from being introduced. The speed of the North-South waves scales logarithmically relative to minimum tempo 20 BPM ($S(T) = S_{\text{base}} \cdot (1.0 + \ln(\max(20, T) / 20.0) / \ln(400.0 / 20.0))$), guaranteeing that tempo 20 runs at exactly half the speed of tempo 400.
-- **Full-Range Slider Seamless Min/Max Invariant**: Every range slider (`<input type='range'>`, `.fx-slider`, `.track-vol-slider`, `.eq-slider`) across Master FX, Song Track FX, A/V Studio mixer strips, 5-Band Parametric EQ, and Visualizer settings must have its step division strictly integer-aligned with its range: $(\text{max} - \text{min}) / \text{step} \in \mathbb{Z}^+$. Sliders must seamlessly reach their exact minimum value at the far left and exact maximum value at the far right without truncation, stepping offset, or clamping blockage.
-- **Little Man Uniform Small Scale Invariant**: The Little Man character floating in his white inner tube on `#outputStreaksCanvas` must always remain at the consistent, standard smaller scale (`scale = 1.0`). Larger or giant scale variations (such as the previous $1.45\times$--$2.0\times$ random scaling) are strictly prohibited; he must always appear at the exact same uniform smaller size on every spawn across all screens and sessions.
-- **Single Source of Truth for Morpheme Metadata**: All morpheme descriptions, categories, and arities are defined exclusively in `LutuMorphemes.hs` via `getMorphemeMeta`. The web server dynamically generates the client-side `morphemeMeta` JSON dictionary directly from `getMorphemeMeta`, eliminating duplicated strings across Haskell modules.
-- **Morpheme Bank 20th Column & Bank 1 vs Bank 2 Standard**: The morpheme bank matrix features a 20th column dedicated to bare vowels. Bank 1 vowels and the 20th column in Bank 1 are ALWAYS lowercase (`a, e, i, o, u, y`), regardless of whether Cap mode or Macron mode is active. Switching from Bank 2 to Bank 1 unconditionally restores lowercase vowels. Bank 2 vowels and the 20th column in Bank 2 reflect Cap/Mac mode: uppercase (`A, E, I, O, U, Y`) in Cap mode, and macronized (`ā, ē, ī, ō, ū, ȳ`) in Mac mode. The bottom row of the 20th column contains a disabled placeholder to preserve grid geometry.
-- **Cap/Mac Equivalence & Macron Normalization Standard**: The web interface features a `Cap/Mac` toggle button (`[🔤 Cap/Mac: Cap]` / `[🔤 Cap/Mac: Mac]`). In Macron mode, capitalized vowels and consonants display with macrons (`ā, ē, ī, ō, ū, ȳ` for vowels; `c̄` for consonants), and shift typing applies macrons. Prior to submission to the evaluation engine, all macrons (both precomposed and combining Unicode characters) are automatically normalized back to uppercase ASCII, ensuring seamless mathematical equivalence.
-- **Special Prompt Audio & Visual Enhancements**:
-  - `:hat` prompt immediately activates waves (if off) and summons the Little Man in his white inner tube to float down and tip his hat.
-  - `:lochness` and `:nessie` prompts immediately activate waves (if off) and summon the Loch Ness sea monster to swim horizontally across the screen.
-  - `:shining` prompt summons an ominous *The Shining* atmospheric layer: Wendy Carlos sinister Moog modular drone playing the 4-note *Dies Irae* motif ($D3 \to C3 \to D3 \to A2$ with sub-bass body), screaming Penderecki microtonal string clusters ($1200\text{--}3400\text{ Hz}$), visceral cinematic heartbeat thuds (muffled acoustic chest thumps with warm body resonance $85\text{ Hz} \to 45\text{ Hz}$ and smooth $35\text{ms}$ attack to eliminate click/tap artifacts), and Overlook cold winter wind whisper. It is registered in `triggerSpecialPromptSound` to ensure immediate playback on prompt entry and measure downbeats.
-  - Procedural soundscapes for `:whitehouse` (analog feedback screaming filters) and `:metal` (industrial steel plate impact, friction scrapes, prolonged anvil decay) feature aggressive, distinct acoustic models.
-  - Micropolyphonic cloud `:ligeti` uses pure vocal vowel formants without sweeping train whistles.
-  - All special prompt tracks are duplicatable into indexed DAW tracks (`🌧️ Rain Atmosphere 1`, `🌧️ Rain Atmosphere 2`, etc.).
-- **Loch Ness Sea Monster, Slower Undulation & Strict Mutual Exclusion Standard**: In "Waves" mode on `#outputStreaksCanvas`, an occasional Loch Ness sea monster travels horizontally across the canvas. It matches the exact color, phosphor glow (`#ffffff` dark, `#1e293b` light), and stroke thickness (`2.4` / `1.6`) of the Little Man. Its horizontal speed is stable while its vertical motion undulates in a slower, deeper, more majestic sinuous wave (`swimSpeed ~ 0.012`) with compound head-ducking and enhanced fluid humps. It defaults to having one fewer humps (typically 1 hump, occasionally 2 humps). The Sea Monster and the Little Man are strictly mutually exclusive: they are guaranteed to never appear on the screen at the same time under both autonomous spawning and manual prompt invocation.
-- **Truncated Consonant Graying Standard**: Truncated consonants with incomplete morpheme syntax (such as `-x`) are styled with `.unimplemented.initially-disabled` (`opacity: 0.22`, `pointer-events: none`, `cursor: not-allowed`), preventing interaction.
-- **Hyper Operator Alternation & Vowel Locking Standard**: In the Hyper Operator / Legion Builder modal, trailing consonant `l` alternates to `v` when inserting legion operator `ly` (e.g. `pal` + `ly` becomes `palvy`). Furthermore, legion operator `ly` strictly permits only a single trailing vowel, permanently locking the count selector to 1.
-- **Generic Legion Arity Naming Standard**: Legion generator functions in `LutuMorphemes.hs` are named generically (`buildLegionFixedMorphemes`, `buildLegionDoubleVowelMorphemes`, `buildLegionParametricCountMorphemes`) rather than tying function signatures to historical morpheme pair names (`buildLyDyMorphemes`, `buildDoubleVowelLyDy`, etc.).
-- **REPL Input History Navigation Standard**: The main expression input (`#exprInput`) supports full history recall via `ArrowUp` (navigate to previous submitted inputs) and `ArrowDown` (navigate to subsequent inputs or restore unsubmitted draft).
-- **Shift Subexpr Morphemes Matrix Invariant**: When Shift Subexpr Morphemes is toggled ON, the canonical base token (`c + v`) must be passed to `createMatrixCell` to ensure that valid subexpression starters (`validInitialSubExprStarters`) are correctly identified. Valid subexpression starters (`ba, bu, da, du, fa, fu, gO, ja, ju, jy, la, lu, ma, mu, na, pa, pu, ra, re, ro, ru, sa, su, ta, tu, xy`) must remain vibrant, styled with category colors, and interactive (displaying capitalized consonants in Cap mode or combining macrons in Mac mode), while non-starters, truncated consonants, and bare vowels are grayed out (`.initially-disabled`). Clicking an enabled starter inserts the token, automatically reverts Shift to OFF, and restores the matrix.
-- **Universal Consonant Substitution ('v') & Vowel Alternation ('y'/'Y') Standard**: Everywhere across the codebase, UI modal consoles, matrix cells, context studios (Legion Studio `#legionModal`, Variables Studio `#varModal`, X Studio `#xModal`), and token insertion routines, phonotactic alternation rules must be strictly enforced:
-  1. **Consonant Substitution to 'v'**: Consecutive identical consonant sounds are strictly prohibited across adjacent morphemes and syllables. Whenever a morpheme or token is to be inserted or appended after an expression whose effective trailing consonant is $C$, any initial consonant matching $C$ must be substituted with `'v'` (e.g. `pan` + `nyo` $\to$ `panvyo`, `pal` + `ly` $\to$ `palvy`, `pad` + `dy` $\to$ `padvy`, `pa` + `pa` $\to$ `pava`). Under no circumstances may an expression with consecutive identical consonants (such as `pannyo`) be generated or inserted via UI controls.
-  2. **Context Studio Elements & Previews**: All interactive elements in context studio windows must dynamically evaluate the effective trailing consonant of the active input. In `#legionModal`, when the trailing consonant matches an operator family's initial consonant, the option label in `<select id='legionFamily'>` must display `vy (<family>) - <Description>` (e.g. `vy (ny) - Legion Count Operator`), the live preview must display the substituted token (e.g. `vyo (level 5) [alternating n→v after n]`), and the insertion button must insert the substituted token (`vyo`).
-  3. **Auto-Selection on Modal Open**: Shift-clicking any special cell in the morpheme bank matrix (e.g. `ny`, `dy`, `ry`, `by`, `jy`, `ly`) must automatically pre-select that operator family upon opening the context studio.
-  4. **Vowel Alternation to 'y' / 'Y'**: Consecutive identical vowel sounds within compound tokens, power prefixes, polynomial terms, and legion parametric count suffixes must alternate to `'y'` (or `'Y'`), preventing illegal duplicate vowel sequences (e.g. `v1 == v2` $\to$ `[v1, 'y']`, `aa` $\to$ `ay`, `nyaa` $\to$ `nyay`).
-  5. **12 Distinct Vowels & Case-Sensitive Column 20 Graying**: Lutu possesses 12 distinct vowels: 6 lowercase vowels (`a, e, i, o, u, y` in Bank 1) and 6 uppercase / macronized vowels (`A, E, I, O, U, Y` / `ā, ē, ī, ō, ū, ȳ` in Bank 2), representing distinct mathematical levels (e.g. `a` is Level 3, while `A` is Level 8). All vowel matching, phonotactic rules, and morpheme bank dynamic graying are strictly case-sensitive:
-     - Typing an expression ending in a lowercase vowel $v$ (e.g. `ja` $\to a$) dynamically grays out only lowercase $v$ in Bank 1. Uppercase $V$ in Bank 2 (`A` or `ā`) remains completely active and selectable.
-     - Typing an expression ending in an uppercase / macronized vowel $V$ (e.g. `jA` $\to A$ or `jā` $\to A$) dynamically grays out only uppercase $V$ in Bank 2. Lowercase $v$ in Bank 1 (`a`) remains completely active and selectable.
-     - In the "Both Banks" view, Bank 1 and Bank 2 independently reflect this case-sensitive graying.
-  6. **Context Studio Multi-Vowel Dropdown Alternation Display**: In all multi-vowel context windows (`#xModal` and `#legionModal`), dropdown options must dynamically reflect vowel alternation using unnested parentheses `idx (Y) (v)`. In `#xModal`, selecting vowel $V$ in the Hyperoperation Level selector (`xyHO`) must dynamically update the Exponent selector (`xyPower`) so that the option matching $V$ displays `idx (Y) (V)` (e.g. `3 (Y) (a)`), and subsequent selections update the Coefficient selector (`xyCoeff`) similarly. In `#legionModal`, selecting level $V$ in `legionLevel` must dynamically update the Count selector (`legionCount`) so that the option matching $V$ displays `idx (Y) (V)` (e.g. `3 (Y) (a)`, `1 (Y) (e) / single)`).
-- **Rule 144: Universal Special Prompt Parameter Responsiveness & 10–800 BPM Standard**: All special procedural audio prompts and their synthesized instruments/textures (including `:hamburgerlady`, `:throbbinggristle`, `:monks`, `:whale`, `:zappa`, `:insects`, `:stockhausen`, `:theremin`, `:glassslide`, `:whammybar`, `:heroes`, `:frippertronics`, `:eno`, `:shepard`, `:splash`, `:mellotron`, `:choir`, and seeds 1..99) must be fully subject to the same performance controls as regular musical tracks:
-  1. **Speed & Tempo Scaling**: Altering track speed or tempo dynamically modulates the prompt's internal acoustic processes—such as gurgle rates, LFO filter modulation speeds, tuplet paces, cycle recurrence, and tape flutter frequencies—scaled proportionally to `(track.bpm || masterBpmValue || 60) * track.speedMult / 60.0`.
-  2. **Expanded Tempo Range (10 to 800 BPM)**: Master tempo dials/sliders and Track speed/BPM controls support the full extended range of 10 BPM to 800 BPM (`min='10'`, `max='800'`).
-  3. **Volume, Pan, Pitch & FX**: All prompt audio routes strictly through `layer.gainNode` with full zero floor, responsive center/auto-pan, pitch transposition, and track FX sends.
-- **Rule 145: Sequence Initial Loudness & 1.0s Gradual Sound Profile Attack Standard**:
-  1. **Initial Loudness in Sequences**: Generated song tracks, ambient sequences, and prompt phrases generally begin with the loudest, most dynamic sound in the pattern on Beat 1, Measure 1 to provide immediate affirmative acoustic presence.
-  2. **1.0-Second Gradual Attack Envelope**: Whenever a high-level sound profile, rich synth pad chord, dense choral cloud, or heavy texture is triggered, its gain envelope must ramp up smoothly over approximately 1.0 second (`linearRampToValueAtTime(targetVol, t + 1.0)` or smooth exponential attack) to eliminate jarring transients, clicks, and abrupt acoustic shocks.
-- **Rule 146: Prompts as Secret Easter Eggs & Prompt Directory Modal Standard**: Procedural prompts and their directory are designated as secret easter eggs. The visible prompt directory button (`#btnPromptDirectory`) is strictly excluded from the A/V Studio header screen. Prompts (`:list`, `:prompts`, `:mellotron`, `:choir`, `:heroes`, `:frippertronics`, `:eno`, `:shepard`, `:splash`, etc.) remain accessible exclusively via REPL commands. Entering `:list` in the REPL opens the dedicated foreground directory modal window (`#promptListModal`) with search, filter, audition, add-track, and favorite controls.
-- **Rule 147: Song Track Relative vs Absolute Mode, Zero-Parameter Standard & Speed Exception**:
-  1. **Relative Mode (Default)**: Track parameters scale relative to Master controls (track volume is `trackGain * masterVolume`, tempo is `masterBpm * speedMult`, pitch is `masterPitch + trackPitch`).
-  2. **Absolute Mode Sound Independence & Master Isolation**: Track parameters operate completely independently of Master controls. Each track sound is strictly dependent on its own effects and controls. Track outputs connect directly to `masterFinalLimiter` (or destination), completely bypassing `masterGain`. Updating Master Volume, Master Pitch, Master EQ, or Master Filter must not change the overall sound, tone, or audible level of Absolute mode tracks unless the tracks are explicitly synchronized with Master via `[🔗 Sync]` (`masterSyncActive`).
-  3. **Speed Invariant Exception in Absolute Mode**: The single explicit exception to master independence is **Speed**: track playback speed must always scale relative to Master Speed (`effSpd = (playbackSpeedMultiplier || 1.0) * trackSpeed`). Modulating Master Speed immediately scales the playback tempo of all tracks, including Absolute mode tracks.
-  4. **Zero-Parameter Initialization in Absolute Mode**: When a new track is added while Absolute mode is active, all its parameters (Volume, Pitch, Speed, Pan, Note Pressure, 5-Band EQ, Reverb Send, Delay Send, Moog Cutoff/Res, Tape Drive, and Modulations) are initialized strictly to zero.
-- **Rule 148: Persistent Cookie Favorites Standard (`:addfave`, `:delfave`, `:favorites`)**: Expressions and special prompts can be saved as favorites using `:addfave <expr>`, removed using `:delfave <expr>`, and viewed using `:favorites`. All favorites are saved in a durable persistent cookie (`lutu_favorites` with 1-year max-age) and mirrored in `localStorage` so they persist seamlessly across sessions, browser reloads, and server restarts.
-- **Rule 149: Full-Range Slider Min/Max & Intuitive Song Track Tempo Standard (10–800 BPM)**: Every slider across the application (Master FX, Song Track FX, A/V Studio mixer strips, 5-Band EQ, Visualizer) must reach its exact minimum and maximum bounds intuitively without clamping blockage, stepping offsets, or falsy-zero resets (`parseFloat(val) || 1.0` resetting 0 to 1). Song tracks feature a true dedicated Tempo control (10 to 800 BPM, `min='10'`, `max='800'`, `step='1'`) matching the Master strip Column 5 layout and allowing immediate, intuitive sliding from 10 to 800 BPM.
-- **Rule 150: Track Initial Loudness, Loudest Sound Parity & Easy Mode Mute Standard**:
-  1. **Initial Loudness within Tracks**: The loudest sound/note in a track must occur at the beginning of the sequence (Measure 0, Beat 0). All subsequent sounds/notes in that track must not exceed this initial peak loudness ($V_i \le V_0$), though other sounds/notes may equal it ($V_i = V_0$).
-  2. **Loudest Sound Parity Across Tracks**: Across all tracks (melodic synth, techno, mary, reacto, acoustic soundscapes, procedural prompts), the loudest sound/note of each track must be balanced to approximately the same reference peak volume level ($\approx 0.38\text{--}0.40$ amplitude before track gain) so that no track's loudest moment overpowers or disappears relative to others.
-  3. **Easy Mode Mute / Volume = 0**: Whenever Easy Mode is active (`buildLayerMode === 'easy'`), all newly added or evaluated tracks must initialize with volume set strictly to zero (`layerGain = 0.0`) and be muted (`isMuted = true`).
-- **Rule 151: Maximum Concurrent Active Voices (36), 60-Track Ceiling & Voice Guardrail**:
-  1. **Active Voice Limit (36)**: Under no circumstances may more than 36 unmuted voices play concurrently in Web Audio.
-  2. **Track Addition Beyond 36**: If a user adds a track when 36 unmuted tracks are already active, the new track is successfully added but must be initialized in a muted state (`isMuted = true`, `layerGain = 0.0`).
-  3. **Total Track Ceiling (60)**: The mixer supports a maximum capacity of 60 total tracks (active + muted). If the total count reaches 60, further track additions are blocked with a clear notification.
-  4. **Unmute Guardrail**: If an action (clicking `[M] -> [A]`, shift-clicking, or unmute-all) would cause active unmuted voices to exceed 36, the action must be rejected with an immediate visible/audible warning: `"Maximum active voice limit (36) exceeded. Mute an existing track first."`
-  5. **Muted CPU Conservation**: When a track is muted (`isMuted`), all real-time spatial calculations and Auto-Pan modulation for that track are completely disabled to conserve CPU.
-- **Rule 152: Comprehensive Special Prompt Loudness Parity & Acoustic Normalization**:
-  1. **Maximum Loudness Parity**: All procedural prompts, acoustic instruments, and synth engines (`:eno`, `:whammy`, `:shining`, `:plane`, `:florianhecker`, `:moroder`, `:doombass`, `:walkingbass`, `:djent`, `:zappa`, `:isorhythm`, `:techno`, `:mary`, etc.) must be calibrated to approximately identical peak reference loudness ($\approx 0.38\text{--}0.40$ peak amplitude into track `gainNode`).
-  2. **Targeted Calibration**: Soft prompts have their gains raised to reach $\approx 0.38$, while overpowered textures are attenuated to maintain clear headroom.
-- **Rule 153: Zero-Parameter Default on Track Addition**:
-  Whenever a new track is instantiated (via REPL evaluation, prompt audition, `➕ Add Track`, or clone), all track performance controls and effect parameters must initialize strictly to `0` or `0%`.
-- **Rule 154: Universal Max Volume, Sound Guarantee & Beat-0 Peak Loudness Invariant**:
-  1. **Universal Max Volume Calibration**: Every sound generated across the entire website—including mathematical synth voices, techno, mary, reacto counterpoint, ambient acoustic soundscapes, and procedural prompts—must be calibrated to approximately the exact same maximum peak reference volume level ($\approx 0.38\text{--}0.40$ peak amplitude into track `gainNode`).
-  2. **Guaranteed Sound Emission**: Every track and thread must be guaranteed to produce audible sound when active and unmuted. Unrouted nodes, silent dropouts, or unintended 0-volume muting (outside explicit Easy build mode) are strictly prohibited.
-  3. **Beat-0 Loudest Sound Invariant ($V_i \le V_0$)**: All tracks' sound sequences must begin with the loudest sound in the track on Beat 0 of Measure 0. All subsequent sounds and notes in that track must not exceed this initial peak loudness ($V_i \le V_0$), though other sounds may equal it ($V_i = V_0$).
-- **Rule 155: Zero/Center Effects Initialization & Per-Track FX Routing Invariant**:
-  1. **Zero / Center FX Initialization**: All effects for all tracks must begin strictly at `0`, `0%`, or `Center`: Pan at Center (`0`), 5-band EQ all 5 bands at `0.0 dB`, Reverb Send `0%`, Delay Send `0%`, Moog Cutoff `0 Hz` (transparent bypass) / Res `0`, Tape Drive `0%`, Phaser Mix `0%`, Chorus Mix `0%`, Vibrato Depth `0%`, Tremolo Depth `0%`, Distortion `0%`, Overdrive `0%`, and Pitch Bend Wheel at `0 cents`. This invariant must be verified every time changes are presented to the user.
-  2. **Track FX Console Modules**: Track FX modal features full Distortion (0-100% hard clip shaper), Overdrive (0-100% soft asymmetrical saturation), and an interactive Pitch Bend Wheel ($\pm 200$ cents with zero-center return).
-  3. **Per-Track FX Audio Routing**: Every track effect must audibly affect that specific track. Audio from track voice generators routes strictly through the track FX chain: `Generator` -> `Track EQ` -> `Moog VCF` -> `Distortion` -> `Overdrive` -> `Phaser` -> `Chorus` -> `Tape` -> `Tremolo` -> `Track Panner` -> `layer.gainNode` -> `masterTrackSumBus` (or `masterFinalLimiter` in Abs mode) -> `masterGain` -> `masterLimiter`. Direct side-connections bypassing track FX or leaking directly into master reverb/delay are strictly prohibited.
-- **Rule 156: Single-Track `::` Reordering & Master Immutability Invariant**:
-  1. **`::` Pattern Reordering Only**: The ONLY way to move a track up or down is by clicking on the `::` pattern handle at the left of each track (using its up/down click zones or arrows `▲`/`▼`). HTML5 drag-and-drop on track rows is permanently disabled to prevent accidental movement.
-  2. **Single-Track Step Invariant**: Clicking `::` moves and impacts only one track at a time, swapping it with its immediate neighbor (step-by-step reordering).
-  3. **Master Track Immutability**: The Master track strip cannot be moved or reordered under any circumstances.
-- **Rule 157: Universal Abs/Rel Mode Switching & Immediate Sound Stop Invariant**:
-  1. **Abs/Rel Dynamic Mode Switching**: Switching between Relative (`rel`) and Absolute (`abs`) modes dynamically updates all currently active tracks immediately: audio routing, gain scaling, and mixer UI sync without requiring track deletion or re-creation.
-  2. **Immediate Sound Stop & Zero Audio Leakage**: Clicking `[🔈 Off]` (`muteAudioEngine()`) unconditionally silences all sound immediately: zeroing `masterGain`, `masterTrackSumBus`, and all `layer.gainNode.gain`, and terminating all currently active oscillators and audio sources immediately (guaranteeing `:doom` and long drones stop instantly).
-- **Rule 158: Constant Pulse Rhythmic Standard, High-Seed Space, Dense Textures & ASMR Engine**:
-  1. **Constant Pulse Rhythmic Fragments**: Rhythmic and melodic fragment tracks (`:techno`, `:walkingbass`, `:mary`, `:ipanema`, `:moroder`) must maintain a rock-solid, constant pulse on seeds 1..50.
-  2. **High-Seed Space & Variation (51..99)**: Variation seeds 51..99 introduce musical space at the end of measures (rests on cadential beats) or subtle syncopation and rhythmic irregularities.
-  3. **Dense Micro-Textures**: `:florianhecker` synthesizes dense stochastic micro-grains (120-180 grains/phrase, dense FM chirps); `:insects` synthesizes dense multi-formant cicada swarms and polyphonic cricket chirps.
-  4. **Procedural `:asmr` Engine**: `:asmr` (and seeds `:asmr1`..`:asmr99`) synthesizes rich binaural ASMR trigger textures across 5 domains (whispers, taps, crinkles, liquid droplets, and ear brushing) with universal volume parity ($\approx 0.38\text{--}0.40$).
-- **Rule 159: Universal Zero / 0% Default Standard Across All Master and Track Controls**:
-  1. **Strict Zero / 0% Default Invariant**: All audio controls, faders, sliders, and effect modules across the entire application—on both Master and individual Song Tracks, in modal consoles and mixer strips, on initial page load, track instantiation, and reset—must default strictly to `0`, `0%`, or `Center`.
-  2. **Mandatory Zero / 0% Parameters**:
-     - **Volume**: Defaults strictly to `0` / `0%` (`masterVolume = 0.0`, `layerGain = 0.0`).
-     - **Tempo**: Defaults strictly to `0` / `0 BPM` / `0%` in sliders and inputs (`masterBpmValue = 0`, `speedMult = 0.0`, `bpm = 0`). Schedulers fall back safely to 60 BPM when 0 to prevent division-by-zero errors.
-     - **Active Auto-Pan & Spatial Settings**: Pan defaults to Center (`0`), Auto-Pan is OFF (`active = false`), Duration is `0.0s`, and Width is `0%` (`0.0`).
-     - **Reverb**: Defaults strictly to `0%` (`masterReverbAmount = 0.0`, `reverbSend = 0.0`).
-     - **Tape Delay**: Defaults strictly to `0%` (`masterDelayAmount = 0.0`, `delaySend = 0.0`).
-     - **Moog Settings**: Cutoff defaults to `0 Hz`, Resonance Q to `0`, and Bypass to OFF (`active = false`).
-     - **Tape Saturation**: Drive defaults to `0%` (`0.0`) and Bypass to OFF (`active = false`).
-     - **Optical Phaser Settings**: Mix defaults to `0%` (`0.0`), Speed to `0.0 Hz`, and Bypass to OFF (`active = false`).
-     - **Phaser Settings**: Same as Optical Phaser.
-     - **Chorus Settings**: Mix defaults to `0%` (`0.0`), Rate to `0.0 Hz`, and Bypass to OFF (`active = false`).
-     - **Vibrato Settings**: Depth defaults to `0%` (`0.0`), Rate to `0.0 Hz`, and Bypass to OFF (`active = false`).
-     - **Tremolo Settings**: Depth defaults to `0%` (`0.0`), Rate to `0.0 Hz`, and Bypass to OFF (`active = false`).
-     - **5-Band Settings**: All 5 bands (Sub 60Hz, Low 250Hz, Mid 1kHz, Hi-Mid 3.5k, Treble 10k) default strictly to `0.0 dB`.
-     - **Distortion & Overdrive Settings**: Present on BOTH Master and individual Song Tracks. Distortion Amount defaults strictly to `0%` with Bypass OFF; Overdrive Amount defaults strictly to `0%` with Bypass OFF.
-   3. **No Falsy Fallbacks to Non-Zero**: Falsy checks (`|| 0.8`, `|| 60`, `|| 50`, `|| 35`, etc.) in UI binding, modal opening, reset functions, or setter routines (`isNaN ? ...`) are strictly prohibited and replaced with strict zero fallbacks.
-- **Rule 160: Legion Exponent Formatting, Track Cloning Naming, Comma Batch Evaluation, Non-Silent WAV Export & Visual Move Feedback**:
-  1. **Legion Exponent Caret Formatting (`mulnarpanly`)**: Exponentiation terms inside legion expressions (such as `mulnarpanly`) must be formatted using standard caret notation `(10^986) & (10^986) & 46` rather than Unicode superscripts (`(10⁹⁸⁶)`). Standard standalone power evaluations (such as `lutu` -> `10¹⁰⁰`) and polynomial powers (such as `4X²` in `panapuvopu`) remain untouched.
-  2. **Track Cloning Naming Convention**: When cloning a track, prepend `(C)` to the previous track's name (e.g. `(C) Lead`). When cloning an existing clone, avoid repetitive `(C) (C) Name`; instead, increment the clone count: `(C2) Lead`, `(C3) Lead`, etc. Track names must remain unique across the active tracks list.
-  3. **Default Track Name Standard (First 8 Characters)**: Superseded by Rule 161.3.
-  4. **Guaranteed Non-Silent WAV Export**: If sounds are playing, exported WAV files must never be silent. The master PCM recorder must tap directly from `masterFinalLimiter` (which receives both Relative mode audio and Absolute mode audio, plus procedural prompts). Fade-in and fade-out envelope lengths must scale adaptively for short recordings to prevent squashing audio to zero. If the master buffer is silent but unmuted tracks exist, stem buffers must be automatically summed. Peak normalization must boost quiet/low-gain recordings to crystal-clear audible levels ($\approx 0.85$ peak).
-  5. **Multi-Entry Comma Batch Evaluation in One Shot**: If multiple comma-separated entries (Lutu expressions or prompts, e.g. `lutu, ja, :techno, :mary`) are entered, all resulting tracks must be evaluated and added to the A/V Studio in a single shot. This must strictly honor Rule 151: the 36 active unmuted voice limit (tracks added beyond 36 are initialized as muted) and the 60 total track ceiling.
-  6. **Visual Track Movement Feedback**: When moving a track via `::` or `▲`/`▼`, the user must be able to clearly see it move. Track reordering must trigger a smooth FLIP (First, Last, Invert, Play) slide transition (`transform: translateY(...)`) and an animated glowing pulse (`.track-just-moved`), providing clear visual feedback.
-  7. **Non-Breaking Feature Additions Invariant**: Feature additions must never disable or break existing functionality. Full backward compatibility and existing test suites must be 100% preserved.
-- **Rule 161: Absolute Mode Master Tempo/Volume Influence, Track Effects Independence, 100 Pressure, 12-Char Names, Real-Time Pitch Bend, Continuous Prompt Spacing & :voltage Standard**:
-  1. **Absolute Mode Master Influence & Track Effects Independence**:
-     - When in Absolute mode, only the Master's tempo and volume influence the individual song tracks (track volume scales with Master Volume via `layerGain * masterVolume` and `masterGain`, and track tempo scales with Master Tempo / Speed).
-     - All other effects for the song tracks (Reverb Send, Delay Send, Moog Filter Cutoff & Resonance, Tape Drive, Distortion, Overdrive, Phaser, Chorus, Vibrato, Tremolo, 5-Band EQ, and Pitch transposition) are strictly INDEPENDENT of Master settings and controls.
-     - Track effects must function audibly on individual tracks regardless of Master effect states: Track Reverb and Track Delay wet signals route directly to the audio mix bus (`masterGain`) at unity gain, completely independent of Master Reverb (`reverbGain`) and Master Delay (`bbdWet`).
-  2. **Default Pressure 100 Across the Board**:
-     - Master Note Pressure and Track Note Pressure default strictly to 100 (100% / 1.0) on initial load, track instantiation, and reset, overriding previous 0% pressure defaults.
-  3. **Track Name Display Standard (Strip Colon + First 12 Characters)**:
-     - When displaying the track name, strip any leading colons and then display the first 12 characters: `(expr || '').trim().replace(/^:+/, '').slice(0, 12)`.
-  4. **Audible Real-Time Track Pitch Bend Wheel**:
-     - The Pitch Bend Wheel in Track FX (±200 cents with return to center) must actively and audibly pitch-bend all currently sounding voices and oscillators in real-time (`osc.detune.setValueAtTime(cents, audioCtx.currentTime)`), as well as modulating newly scheduled notes. On release (mouseup / touchend), the pitch bend wheel automatically springs back to Center (0 cents).
-  5. **Guaranteed Prompt Engine Integrity & Elimination of Random Techno Overrides**:
-     - Special prompts must never be randomly overridden with techno beats. The 1% random `songRng() < 0.01` techno override in `createSongLayer` is permanently disabled.
-  6. **Atmospheric Soundscape Continuity (`:bowie` / `:heroes`)**:
-     - Atmospheric soundscapes and guitar textures must adaptively scale sustain duration and repeat cadence to avoid excessive dead silence when tempo or playback speed is reduced.
-  7. **High-Voltage Electricity Procedural Prompt (`:voltage`)**:
-     - Prompt `:voltage` (and seeds `:voltage1`..`:voltage99`) synthesizes high-voltage electrical phenomena: electrical arc discharges, Tesla coil pulses, crackling sparks, Jacob's ladder zaps, and 60Hz/120Hz power transformer hum.
+#### A. Graham's Function & Graham Array (`jy` / `jy<C><V><F>`)
+- **`jy`**: Unary or multi-argument Graham operator (`VArNo xs Graham`), where `jy` on a single argument $n$ produces $g_n$ (e.g., `jyBan` $\to$ `g64`).
 
+#### B. Bowers' Exploding Array Function (BEAF) & Dimensional / Legion Arrays (`VArNo xs BEAF`, `VLegn`)
+- **Linear Array (`by`)**:
+  - Wraps the current `workingSeq` (requiring $\ge 4$ entries for a linear array without dimensional separators, all $> 0$, with no trailing `1`) into a linear Bowers/Bird array `{a, b, c, d, ...}`.
+  - *Examples*:
+    - `manbApasanby` $\to$ `{56, 9, 4, 36}`
+    - `jyBanjyManjyBankoby` $\to$ `{g64, g96, g56, 96}`
+- **Vowel-to-Level Mapping (`legionLevelVowels`)**:
+  - All dimensional (`hy*`, `dy*`, `ry*`), legion (`ly*`, `ny*`), and `X`-operator (`xy*`) morphemes share the 10-vowel level table:
+    - `'e' = 1`, `'u' = 2`, `'a' = 3`, `'i' = 4`, `'o' = 5`, `'E' = 6`, `'U' = 7`, `'A' = 8`, `'I' = 9`, `'O' = 10`.
+- **Symbolic BEAF Dimensional Separators (`dy*`, `ry*`)**:
+  - `dy` pushes `/` (`(1)` row separator); `dy<v>` (`u`..`O`, level 2..10) pushes `\`, `|`, `━`, `/⁵`..`/¹⁰`; `dy<v1><v2>` pushes `c` copies of level `l` separator (with vowel alternation `v2 = 'y'` when `v1 == v2`); `dyY` / `dyY<v>` pulls `level` from `workingSeq`; `ry` / `ry<v>` pulls `count` from `workingSeq` for a fixed level; `ryY` pulls `(level, count)` from `workingSeq`.
+  - *Examples*:
+    - `manbAdy` $\to$ `{56, 9 / 2}`
+    - `manbAdyu` $\to$ `{56, 9 \ 2}`
+    - `manbAdyuy` $\to$ `{56, 9 \\ 2}` (multiple consecutive symbolic BEAF separators of the same level via count vowel)
+    - `manasapry` $\to$ `{5, 6 /₁₄ 2}`
+- **Legion Operators (`ly*`, `ny*`), `X`-Structures (`xy*`), and Polynomial (`po`)**:
+  - `ly` / `ly<v>` / `ly<v1><v2>` / `lyY` / `ny` / `ny<v>` / `nyY` construct legion operators (`&`, `@`, `%`, `#`, `&⁵`, etc.).
+  - `xy` / `xy<v>` / `xy<v1><v2>` / `xy<v1><v2><v3>` / `xyY` construct `X` dimensional terms on the LHS of a legion operator.
+  - `po` constructs base-`X` polynomials from digits on `workingSeq`.
+  - *Examples*:
+    - `pavaly` $\to$ `4 & 4`
+    - `datasapoju` $\to$ `(2X² + 3X + 1) & 1,000,000`
+    - `xyUIAmanlavy` $\to$ `(8X ⁵↑ 9) & 568`
+
+#### C. Chris Bird's Array Notation (`hy*` — `VSep [Value]`, `VArNo xs BAN`)
+Lutu implements the multi-dimensional, hyper-dimensional parenthesized separator, and nested array tiers of **Chris Bird's Array Notation (BAN)** via its dedicated **`hy*`** morpheme family and `BAN` array type constructor (`buildByrdSeparatorMorphemes` in `src/LutuMorphemes.hs`, `evalSeparator`, `evalByrdParamSeparator`, and `concludeSeparatorSubexpression` in `src/LutuState.hs`, and `formatVSep` in `src/LutuRevEng.hs`):
+- **AST Representation & First-Class Type**:
+  - `data ArrayNotationType = Graham | BEAF | BAN`.
+  - `VSep [Value]` represents a Bird parenthesized separator `(s_1, s_2, ..., s_k)` or nested array `[A]` inside `VArNo [Value] BAN`, rendered without commas around the separator inside `{...}` (e.g., `{a, b (1) c}` or `{a, b [2, 3 [1] 4] 2}`).
+- **Syntactic Disambiguation & Structural Classification (Option 1 Standard)**:
+  - **Bowers' BEAF Trimensional / Tetrational Separators**:
+    - Nested separators across the trimensional and tetrational groups **always use nested parentheses** `((...)...)`, e.g., `goduplexulus = {10, 100 ((100) 1) 2}`, `trimentri = {3, 3 ((0,1) 1) 2}`, and `gotriplexulus = {10, 100 (((100) 1) 1) 2}`.
+    - BEAF never uses square brackets. In Lutu, when a subexpression begins directly with an inner separator (e.g. `VSep [100]`), it is classified as a BEAF trimensional separator, rendered as `((100) 1)`, and the enclosing array is typed as `BEAF`.
+  - **Bird's BAN Nested Array Notation (Nested Brackets & Recursive Nesting Standard)**:
+    - Nested array separators in BAN **always use square brackets** `[ A ]` (e.g., `{56, 2 [2, 3 [1] 4] 2}`, `[ 1 [1] 2 ]`, `[ 1 [1 [1] 2] 2 ]`).
+    - Inside nested arrays, all inner separators consistently use square brackets (e.g. `[1]`, `[2]`, `[1, 2]`) matching Chris Bird's original nested array convention, while non-nested arrays retain parentheses `(1)`, `(2)`, `(1000000, 96)` so that at the multidimensional level they appear as standard BEAF expressions.
+    - **Recursive Arbitrary Depth Nesting**: Supports arbitrary levels of nested array separators inside separators (e.g. 2-nested `[1 [1 [1] 2] 2]`, 3-nested `[1 [1 [1 [1] 2] 2] 2]`). An array $A$ inside a nested separator requires $\ge 1$ entry before any inner separator (e.g., `1` in `[1 [1] 2]`), while the top-level array requires $\ge 2$ entries before any separator.
+    - **Phonotactic Consonant Alternation for Closers**: When closing consecutive subexpressions (e.g., nested `hY` closers), consecutive tokens cannot begin with `'h'`; the alternating closer `vY` is used (e.g. `mandASaVahyvYhY` $\to$ `{56, 2 [1 [1 [1] 2] 2] 2}`).
+    - **Asymptotic Dominance Ordering Standard**:
+      - Separators are strictly ordered by fast-growing asymptotic dominance:
+        $$(1) \prec (2) \prec \dots \prec (s_1, s_2) \prec [1] \prec [2] \prec [1 [1] 2] \prec [1 [1 [1] 2] 2]$$
+      - In array comparisons (`compareValues`), an array with a strictly more dominant separator dominates any array with a weaker separator regardless of base/entry magnitude (e.g. $\{1000, 1000 (1000) 2\} \prec \{3, 3 (1, 2) 2\} \prec \{3, 3 [1 [1] 2] 2\}$).
+    - **Formal BAN Reduction Engine (Rules 1–3 & Small Array Evaluation)**:
+      - **Rule 3 (Second-entry 1)**: Any array with second entry 1 immediately collapses to the base $a$: $\{a, 1 (s) \dots\} = a$ and $\{a, 1 [A] \dots\} = a$ (e.g. `mansAhy` $\to$ $56$).
+      - **Small Array Evaluations ($\le UB$)**: Small arrays with bounded arguments evaluate to exact integers within upper bound ($UB$): $\{2, 3 (1) 2\} = 2 \uparrow\uparrow 3 = 16$, $\{2, 4 (1) 2\} = 2 \uparrow\uparrow 4 = 65,536$, $\{3, 2 (1) 2\} = 3 \uparrow\uparrow 2 = 27$, and $\{2, 2 (s) 2\} = 4$ for all dimensional separators $(s)$. Array expressions exceeding $UB$ or possessing shorter direct representations remain in exact canonical symbolic form.
+  - **Flat Coordinate Lists**:
+    - When a subexpression contains a flat list of numbers (e.g., `(1000000, 96, 36)` via `manbAJubantAnhY`), it renders with single parentheses `(...)`.
+  - **Disjoint Invariant**:
+    - Because BEAF nested separators start with double parentheses `((` while BAN nested separators start with brackets `[`, the notations are structurally disjoint and fully automated under `hY` without requiring distinct opening/closing morphemes.
+- **Morpheme Variants & Optimality Rules**:
+  1. **`hy` (Default Row Separator `(1)`)**:
+     - Pushes `VSep [VInt 1]` $\to$ `(1)`. (`hye` is rejected as suboptimal).
+  2. **`hy<v>` (Single-Entry Dimensional Separator `(n)`, $n \in \{2..10\}$)**:
+     - Uses `legionLevelVowels` for $n \ge 2$ (`hyu` = `(2)`, `hya` = `(3)`, `hyi` = `(4)`, `hyo` = `(5)`, `hyE` = `(6)`, `hyU` = `(7)`, `hyA` = `(8)`, `hyI` = `(9)`, `hyO` = `(10)`).
+  3. **`hy<v1><v2>` (Two-Entry Hyper-Dimensional Separator `(l_1, l_2)`, $l_1 \in \{1..10\}, l_2 \in \{2..10\}$)**:
+     - Pushes `VSep [VInt l1, VInt l2]` $\to$ `(l1,l2)` (e.g., `hyua` $\to$ `(2,3)`, `hyeu` $\to$ `(1,2)`).
+     - Enforces vowel alternation to `'y'` when $l_1 = l_2$ (e.g., `hyuy` $\to$ `(2,2)`, while `hyuu` is rejected as suboptimal).
+     - Rejects trailing `'e'` (`1`) as suboptimal because `(c, 1) = (c)` in BAN (e.g., `hyue` is rejected in favor of `hyu`).
+  4. **`hy<v1><v2><v3>` (Three-Entry Hyper-Dimensional Separator `(l_1, l_2, l_3)`, $l_1, l_2 \in \{1..10\}, l_3 \in \{2..10\}$)**:
+     - Pushes `VSep [VInt l1, VInt l2, VInt l3]` $\to$ `(l1,l2,l3)` (e.g., `hyuai` $\to$ `(2,3,4)`, `hyuyu` $\to$ `(2,2,2)`, `hyauy` $\to$ `(3,2,2)`).
+     - Enforces vowel alternation (`v1 == v2` $\to$ `[v1, 'y', v3]`; `v2 == v3` $\to$ `[v1, v2, 'y']`) and rejects trailing `'e'` (`1`) as suboptimal.
+  5. **`hyY` (Parametric Bird Separator `(N)`)**:
+     - Consumes the preceding value `param` on `workingSeq` (requiring at least 2 preceding array entries) and replaces it with `VSep [param]` $\to$ `(param)` for $N > 10$ or symbolic expressions. Using `hyY` with an integer $N \le 10$ is rejected as suboptimal in favor of `hy` / `hy<v>`. Using `hyYe` is rejected as suboptimal in favor of `hyY`.
+  6. **`hyY<v>` Removal & Deprecation Standard**:
+     - `hyY<v>` argument overloading (`hyYu`, `hyYa`, etc.) is rejected as suboptimal in favor of subexpressions terminated with `hY`.
+  7. **`hY` / `vY` (Subexpression-Delimited Bird Separator Closer & Optimal Capitalized Opener Standard)**:
+     - Concluded by `hY` (or `vY` under phonotactic consonant alternation after `'h'`).
+     - Supports both multi-parameter coordinate lists `(p_1, p_2, ...)` and nested arrays `[A]` in Bird's Array Notation (rendered in BAN square brackets `[...]`, e.g. `[2, 3 [1] 4]`, `[1 [1] 2]`).
+     - **Capitalized Opener Preference**: When the opening morpheme of the subexpression can be capitalized (e.g., `Ju` for $10^6$, `Da` for 2), writing the capitalized consonant directly (e.g., `manbAJubanhY`, `mandADatahypahY`) is required and enforced as optimal; explicitly writing `bo` or `vo` when capitalization is possible is rejected as suboptimal since capitalization saves 2 characters.
+     - Validates that an enclosing subexpression was open (frame stack $\ge 2$), subexpression is non-empty, all terms are $> 0$, trailing `1` is omitted, small entries $\le 10$ are written via `hy*`, and the parent frame contains $\ge 2$ array entries.
+  8. **`gY*` / `hY*` & `gY` (Chris Bird's Beyond Nested Arrays I–V Hyperseparators & Angle Brackets Standard)**:
+     - **Angle-Bracket Closer `gY`**:
+       - Vowel-less `gY` concludes an open angle-bracketed separator subexpression `⟨A⟩` (e.g. `manbAJugY` $\to$ `{56, 9 ⟨1000000⟩ 2}`, `manbATagY` $\to$ `{56, 9 ⟨3⟩ 2}`).
+       - Alternates to `vY` when preceded by a token beginning with `'g'`.
+     - **1-Hyperseparator $\backslash$ (Backslash — BNA I) via Base `gY`**:
+       - Morpheme `gYe` (alternating `vYe`): 1 backslash `\` (`VHyperSep '\\' 1`).
+       - Morpheme `gYu` (alternating `vYu`): 2 backslashes `\\` (`VHyperSep '\\' 2`).
+       - Morpheme `gY<v>`: count of backslashes using `legionLevelVowels`.
+       - Top-level shorthand: `manbAgYe` $\to$ `{56, 9 \ 2}` (Chris Bird's shorthand for `{56, 9 [1 \ 2] 2}`).
+       - Inside nested array: `mandASagYehY` $\to$ `{56, 2 [1 \ 2] 2}`.
+     - **2-Hyperseparator $/$ (Forward Slash — BNA II) via Base `hY`**:
+       - Morpheme `hYe` (alternating `vYe`): 1 forward slash `/` (`VHyperSep '/' 1`).
+       - Morpheme `hYu` (alternating `vYu`): 2 forward slashes `//` (`VHyperSep '/' 2`).
+       - Morpheme `hY<v>`: count of forward slashes using `legionLevelVowels`.
+       - Top-level shorthand: `manbAhYe` $\to$ `{56, 9 / 2}`.
+       - Inside nested array: `mandASahYevY` $\to$ `{56, 2 [1 / 2] 2}` (alternating closer `vY` after `hYe`).
+     - **Hyperseparator Display & Subscripting Invariant (No Subscripts for Less Than Four Slashes Standard)**:
+       - For counts less than four (counts 1–3), no subscripts are used: render as repeated slashes `\`, `\\`, `\\\` and `/`, `//`, `///`.
+       - For counts of four or greater (counts $\ge 4$), slashes are formatted with a single slash followed by Unicode subscript numbers: `\₄`, `\₅`, ..., `\₁₀`, `\₁₄` and `/₄`, `/₅`, ..., `/₁₀`, `/₁₄`.
+      - **Parametric Hyperseparator Subscripts for $N > 10$ (`gYy`, `hYy`, and Alternating `vYy` — No CVC Morphemes & Vowel Alternation Standard)**:
+        - To eliminate consecutive duplicate vowels (`YY`) while strictly maintaining the foundational Lutu invariant that **there are no CVC morphemes** (all multicharacter morphemes end in vowels: `CV`, `CVV`, `CVVV`, `CVVVV`), parametric hyperseparators use the `CVV` shape ending in distinct vowel `'y'`: **`gYy`** (1-hyperseparator $\backslash$) and **`hYy`** (2-hyperseparator $/$) for arbitrary count $N > 10$.
+        - **Phonotactic Alternation Standard (`vYy`)**:
+          - When alternating after a token beginning with `'g'` or `'h'`, the alternating form is **`vYy`** (e.g. `gY` followed by a hyperseparator).
+          - Non-morphemic CVC sequences such as `vYv` are not valid morphemes in Lutu and are rejected during parsing / lexical lookup as unknown morphemes or consecutive consonant violations rather than as suboptimal forms.
+        - Subscripts $\le 10$ using `gYy` / `hYy` are rejected as suboptimal in favor of `gY<v>` / `hY<v>`.
+        - Tokens with consecutive duplicate vowels `gYY`, `hYY`, `vYY` are disallowed and explicitly rejected with suboptimality error messages directing the user to `gYy`, `hYy`, or `vYy`.
+     - **Reserved `-q` Standard**:
+       - Suffix `-q` is reserved for "to equal" and is not used for hyperseparators.
+     - **Asymptotic Dominance Ordering**:
+       - Separator hierarchy: $(1) \prec \dots \prec [1] \prec \dots \prec [1 [1] 2] \prec \backslash \prec \backslash\backslash \prec / \prec // \prec \langle 3 \rangle \prec \dots \prec \langle A \rangle$.
+     - **Evaluations**:
+       - Rule 3 Base reduction: $\{a, 1 \backslash \dots\} = a$ (e.g. `mansAgYe` $\to$ $56$).
+       - Small array evaluations: $\{2, 2 \backslash 2\} = 4$, $\{2, 2 / 2\} = 4$, $\{2, 2 \backslash\backslash 2\} = 4$, $\{2, 2 // 2\} = 4$.
+- **Automatic Array Inference, Implicit Trailing `2` & Consecutive Separator Validation**:
+  - Whenever at least one Bird separator (`VSep`) appears in `workingSeq`, Lutu automatically wraps the sequence into `VArNo ... BAN` at the end of the expression without requiring a trailing `by` (and rejects a trailing `by` as redundant). Dimensional BEAF separators (`VLegn False`) automatically wrap into `VArNo ... BEAF`.
+  - At least two array entries (base $a$ and prime $b$) must precede the first separator (`{a, b (c) ...}`).
+  - In Bird's Array Notation, consecutive `VSep` separators without an intervening array entry (e.g., `manbAhyuvy` $\to$ `{56, 9 (2) (1) 2}`) are disallowed; an explicit entry must appear between separators (whereas in BEAF, multiple identical symbolic separators like `\\` are represented as a single `VLegn` token with count $>1$ via `dy<v1><v2>` / `ry*`).
+  - If an expression ends directly with a separator (`hy*` or `dy*`/`ry*`), Lutu automatically appends a trailing `2` (`{a, b (c) 2}`). Explicitly writing `da` (`2`) immediately after a final separator is rejected as suboptimal.
+- **Concrete Usage Examples**:
+  - `manbAhy` $\to$ `{56, 9 (1) 2}` (`man` = $56$, `bA` = $9$, `hy` = `(1)`, implicit trailing `2`)
+  - `manbAhyu` $\to$ `{56, 9 (2) 2}` (`hyu` = `(2)`, implicit trailing `2`)
+  - `manbAhysan` $\to$ `{56, 9 (1) 16}` (`hy` = `(1)`, explicit entry `san` = $16$)
+  - `manbAhyua` $\to$ `{56, 9 (2,3) 2}` (2-entry Bird separator `(2,3)`)
+  - `manbAhyuy` $\to$ `{56, 9 (2,2) 2}` (2-entry Bird separator `(2,2)` with vowel alternation `'y'`)
+  - `manbAhyuai` $\to$ `{56, 9 (2,3,4) 2}` (3-entry Bird separator `(2,3,4)`)
+  - `manbAhyuyu` $\to$ `{56, 9 (2,2,2) 2}` (3-entry Bird separator `(2,2,2)` with vowel alternation `'y'`)
+  - `manbAjuhyYban` $\to$ `{56, 9 (1000000) 96}` (`ju` = $10^6$ consumed by `hyY` to form `(1000000)`, followed by `ban` = $96$)
+  - `manbAjubanhyYu` $\to$ `{56, 9 (1000000,96) 2}` (2-parameter separator `(1000000,96)` pulled via `hyYu`)
+  - `manbAjubankotanhyYa` $\to$ `{56, 9 (1000000,96,36) 2}` (3-parameter separator `(1000000,96,36)` pulled via `hyYa`)
+  - `manbAJubanhY` $\to$ `{56, 9 (1000000,96) 2}` (Subexpression opened by capital consonant `Ju` and closed by `hY`)
+  - `mandAVatahypahY` $\to$ `{56, 2 [2, 3 [1] 4] 2}` (Nested array separator `[2, 3 [1] 4]` with optimal capitalized opener `Vata...hY`)
+  - `mandAbodatahypahY` $\to$ rejected as suboptimal in favor of `mandAVatahypahY`
+  - `mandASaVahyvYhY` $\to$ `{56, 2 [1 [1 [1] 2] 2] 2}` (2-nested recursive array separator `[1 [1 [1] 2] 2]` with alternating closers `vYhY`)
+  - `manbAvodatahypahY` $\to$ `{56, 9 [2, 3 [1] 4] 2}` (Nested array separator with consonant alternation `vo` after `bA`, closed by `hY`)
+  - `manbAhybAhy` $\to$ `{56, 9 (1) 9 (1) 2}` (multiple Bird separators separated by entry `9`)
+  - `manbAgYe` $\to$ `{56, 9 \ 2}` (1-hyperseparator shorthand)
+  - `manbAhYe` $\to$ `{56, 9 / 2}` (2-hyperseparator forward slash shorthand)
+  - `mandASagYehY` $\to$ `{56, 2 [1 \ 2] 2}` (nested array with 1-hyperseparator)
+  - `mandASahYevY` $\to$ `{56, 2 [1 / 2] 2}` (nested array with 2-hyperseparator and alternating closer `vY`)
+  - `manbAJugY` $\to$ `{56, 9 ⟨1000000⟩ 2}` (angle-bracketed separator subexpression)
+  - `manbAgYa` $\to$ `{56, 9 \\\ 2}` (3 backslashes)
+  - `manbAgYi` $\to$ `{56, 9 \₄ 2}` (subscripted 4-backslash hyperseparator)
+  - `manbAhYa` $\to$ `{56, 9 /// 2}` (3 forward slashes)
+  - `manbAhYi` $\to$ `{56, 9 /₄ 2}` (subscripted 4-forward-slash hyperseparator)
+  - `manbAsapgYy` $\to$ `{56, 9 \₁₄ 2}` (parametric 14-backslash hyperseparator)
+  - `manbAsaphYy` $\to$ `{56, 9 /₁₄ 2}` (parametric 14-forward-slash hyperseparator)
+
+### 2.3 Symbolic Upper Bound (`UB`)
+- Entering a pure integer in the REPL (e.g., `1000000`) updates the symbolic evaluation upper bound (`UB`) without altering ongoing audio playback.
+- Values exceeding `UB` transition smoothly into exact symbolic notation, rendered in the web UI with `<sup class="lutu-sup">` superscripts.
+
+---
+
+## 3. Web Interface, REPL & Command Grammar (`src/LutuWeb.hs`)
+
+### 3.1 REPL Command Dispatch
+Commands entered into the REPL input box are recognized both **with or without a leading colon (`:`)**:
+- **Prompt Directory & Favorites**:
+  - `:list`, `list`, `:prompts`, `:list window`: Opens the standalone **Special Prompt Directory** window with category tabs, real-time search filter, and one-click track creation.
+  - `:favorites`, `favorites`, `:faves`, `faves`, `:favs`, `favs`: Opens the Special Prompt Directory directly to the **Favorites** tab.
+  - `:addfave <items>` / `:addfav <items>` / `addfave <items>` / `addfav <items>`: Adds one or more items to persistent Favorites (`localStorage`). Multiple items can be supplied on a single line separated by commas (e.g. `:addfave albini28, manbAhy, :passing35`) or whitespace (e.g. `:addfave albini 28 manbAhy :passing 35`), or via chained commands (`:addfave albini28, :addfave manbAhy`). Supports prompts with space-separated or concatenated seeds (`:albini 28`, `albini28`, `:passing35`) as well as full Lutu language expressions (`lutu`, `manbAhy`, `datasapoju`).
+  - `:delfave <items>` / `:delfav <items>` / `delfave <items>` / `delfav <items>`: Removes one or more items from persistent Favorites using the same single-line multi-item comma/space syntax.
+  - **Track Mixer Integration**: Each active track strip in the A/V Studio mixer includes an interactive favorite star button (`⭐` / `☆`) next to track rename to instantly save or remove the active track (prompt or Lutu expression) in persistent Favorites.
+  - **Favorites Audition & Track Addition**: In both the modal and standalone `/list` directory, favorite Lutu expressions feature dedicated auditioning (`▶ Aud`) via analog synthesizer notes and one-click DAW multi-track generation (`➕ Add`).
+- **Audio & Studio Transport Commands**:
+  - `:pause`, `pause`, `:p`, `:resume`, `resume`: Toggles global audio engine pause/resume (`togglePauseAudioEngine`). While paused (`isAudioPaused === true`), typing `:list` or any other REPL command, adding tracks, opening modals (`A/V Studio`, `Master FX`, `Visualizer`), or adjusting sliders must **never** call `audioCtx.resume()` or take the audio engine off pause; only an explicit unpause action resumes `audioCtx`.
+  - `:purge`, `purge`: Stops all active tracks, disconnects all active voices, and clears the mixer (`purgeAllSongs`).
+  - `:restart`, `restart`, `:r`, `r`: Restarts all active tracks synchronized from Measure 1, Beat 1 (`restartAllSongs`).
+  - `:unmuteall`, `unmute all`: Unmutes all tracks in the mixer (`unmuteAllTracks`).
+  - `:flipmute`, `flip mute`: Inverts the mute state of every track (`flipMuteAllTracks`).
+  - `:playall`, `play all`: Ensures all tracks are playing and unmuted (`playAllTracks`).
+  - `:flipplay`, `flip play`: Inverts the play/mute state across tracks (`flipPlayTracks`).
+  - `:backwardimport`, `backwardimport`: Toggles reverse track ordering when importing/appending projects (`toggleBackwardTrackImportOrder`).
+  - `:audio <path>`, `:loadwav <path>`, `:audiotrack <path>`: Loads a local WAV/MP3/OGG/FLAC audio file as an independent DAW track (`loadAudioTrackFromPath`).
+- **FX Clean & Reset Commands (Rule 165)**:
+  - `clean`, `:clean`, `clean master`, `clean all`, `clean track <N|name>`: Turns all 12 FX toggle buttons **OFF** (`active: false`) on the target rack(s) while preserving current slider parameter values.
+  - `reset`, `:reset`, `reset master`, `reset all`, `reset track <N|name>`: Resets all 12 FX modules to **ON** (`active: true`) and zeroes all effect levels (`0`), EQ bands (`0 dB`), and sends (`0%`).
+- **Visualizer Easter Egg Commands**:
+  - `:hat`: Activates Waves mode (if off) and immediately spawns the floating stick figure in a white inner tube wearing a hollow top hat (`spawnLittleManWithHat`), which he tips as he floats past the center of the screen.
+  - `:lochness`, `:nessie`: Activates Waves mode (if off) and immediately spawns the horizontally swimming Loch Ness sea monster (`spawnSeaMonster`) with undulating humps and a ducking head clipped at the waterline.
+
+### 3.2 Expression Cache Purge on Master Window Close (Rule 177 §3)
+- Closing any master Lutu window (`Master Studio` modal, `Master FX` window, or browser tab unload) automatically purges both the backend expression cache (`POST /api/purge-cache`) and the frontend expression cache (`purgeExpressionCache`).
+
+---
+
+## 4. A/V Studio, Mixer & Track Invariants (Rule 177)
+
+### 4.1 Default-Zero Tempos, Muted Track Zero Standard & Rhythmic Track Default Tempo Sync Invariant (Rule 177 §2 & Rule 184)
+- **Master & Track Tempo Default**: Master tempo and new track tempo default to **`0 BPM`** (`masterBpmValue = 0`).
+- **Muted Track Creation Standard**: Every newly added track (from a Lutu expression, a special prompt, `:reacto`, or `:audio`) initializes strictly in **MUTE mode** (`isMuted: true`) with:
+  - Volume: `layerGain = 0.0`, `volumeMult = 0.0` (0%).
+  - Speed & Tempo: `speedMult = 0.0` (0%), `bpm = 0`.
+  - Underlying reference defaults stored in `baseGain = 0.80` and `baseBpm = 60`.
+- **Audible Unmute Restoration**: When a user unmutes a track whose `layerGain`, `speedMult`, or `bpm` is still at its initial `0.0` / `0` muted default, the mixer automatically restores audible defaults (`layerGain = 0.80`, `volumeMult = 1.0`, `speedMult = 1.0`, `bpm = baseBpm || 60`) so unmuting immediately produces sound without requiring manual slider adjustments first.
+- **Rhythmic Track Default Tempo Sync Invariant (`60 BPM` — Rule 184)**:
+  - The default audible tempo of every rhythmic track and every rhythmic special prompt synthesizer (including `:albini`, `:kerosene`, `:passing`, `:bigblack`, `:shellac`, `:tdream`, `:halleluwah`, `:neu`, `:tee`, `:autobahn`, `:neubauten`, `:coil`, `:ondesmartenot`, `:waterphone`, `:lee_perry`, `:silver_apples`, `:shortwave`, `:drwho`, `:cabaret_voltaire`, `:very_friendly`, `:moroder`, `:walkingbass`, `:djent`, `:ipanema`, `:techno`, `:mary`, and Lutu expression layers) must sync 1:1 with the default master tempo (**`60 BPM`**).
+  - No rhythmic synthesizer or seed configuration may hardcode an elevated internal base BPM (e.g., 108–152 BPM) that causes the track's beat/step clock to run faster than `60 BPM` when unmuted at default tempo (`60 BPM`, `tempoFactor = 1.0`). At `60 BPM` (`tempoFactor = 1.0`), 1 quarter note equals `1.0s` and 1 sixteenth step equals `0.25s` (`60.0 / (60.0 * 4.0)`).
+
+### 4.2 Pitch, Cents, Sync P/T & Spring-Loaded Pitch Bend (Rule 177 §4)
+- **Pitch in Cents**: Master and Track Pitch sliders operate in **cents** (`-2400` to `+2400` cents, $\pm 2$ octaves).
+- **Sync P/T (`syncPitchTempo`)**: When enabled on Master or a Track, changing Pitch (cents), Tempo (BPM), or Speed automatically scales the linked parameters proportionally via $2^{\Delta\text{cents}/1200}$.
+- **Spring-Loaded Pitch Bend Wheel**: The Pitch Bend control (`-200` to `+200` cents) in Track FX automatically springs back to `0` cents upon release (`pointerup`, `mouseup`, `touchend`), smoothly resetting oscillator detune to `0`.
+
+### 4.3 13-Inch Laptop Responsive Modal Geometry
+- Both the **Master FX** and **Track FX** modals use a compact, responsive multi-column layout (`max-width: 96vw`, `max-height: 92vh`, compact padding and slider heights) so all 12 FX modules, Auto-Pan/Auto-Vol/Auto-Speed modulators, and the **5-Band Parametric EQ** (`60Hz`, `250Hz`, `1kHz`, `3.5kHz`, `10kHz`) fit cleanly on a 13" laptop screen (`1280x800` / `1440x900`) without clipping.
+
+### 4.4 Audio Track Import & Volume Gain/Reduction
+- **A/V Studio Audio Import Modal (`audioImportTrimModal`)**:
+  - Provides start/end trim slice inputs, speed control (`1%..800%`), backward slice extraction toggle, and dedicated **Volume Gain/Reduction** control (`0%..400%`, default `100%` / `0.0 dB` / `1.00x`).
+  - **Laptop Geometry & Compact Buttons**: Designed for 13" laptop screens (`max-height: 92vh`, `overflow-y: auto`, compact vertical gaps), with narrowed single-line preset buttons (`25%`, `50%`, `75%`, `100%`, `150%`, `200%`, `400%`), condensed speed presets, and streamlined transport buttons (`▶ Preview`, `⏹ Stop`, `Cancel`, `➕ Import Track`) to ensure all controls and footer buttons remain fully in view without requiring scrolling.
+  - Slice audition (`▶ Preview`) routes through an active `audioTrimPreviewGainNode` so slider adjustments and presets are auditioned dynamically in real time.
+  - Confirmed audio tracks store `audioGainMult` and `audioVolumePct`, applying real-time intrinsic buffer scaling across both bit-perfect (1:1) and granular WSOLA time-stretching playback engines, and persisting across track cloning, undo, and project save/load.
+
+---
+
+## 5. Master & Track FX Rack Architecture (Rule 177 §1 & §5)
+
+### 5.1 Effect Toggle Default-On & Dual-State Illumination Invariant
+1. **All 12 Effect Modules Default to ON with Zero Levels**:
+   - Across both Master FX and Track FX, all 12 effect modules (**Flanger**, **Bitcrusher**, **Ring Modulator**, **Wah**, **Moog**, **Tape**, **Phaser**, **Chorus**, **Vibrato**, **Tremolo**, **Distortion**, **Overdrive**) initialize to **ON** (`active: true`) with all effect levels (`mix`, `depth`, `drive`, `amount`, `resonance`, `cutoff`) set to **`0`**.
+2. **Dual-State Button Illumination**:
+   - When **ON** (`active: true`), the effect power button is illuminated in phosphor green (`.active`).
+   - When clicked to turn **OFF** (`active: false`), the button illuminates in a distinct visible OFF state (`.off`), and toggling an effect never overwrites its existing slider values.
+3. **Effects Profile Save & Load (Rule 177 §5)**:
+   - Both Master FX and Track FX headers include **Save Profile** and **Load Profile** buttons to export and import complete 12-module + EQ + Auto-Modulator effect racks as JSON files.
+
+### 5.2 Audio Engine Stability, True-Bypass & Polyphony Protection
+1. **Single Canonical Track Subgraph**: Every track's Web Audio graph is constructed once through a unified setup pipeline with consistent node property names across creation, FX updates, project load, and track undo/restore.
+2. **True Bypass When Muted or Zero-Mix**:
+   - While UI state remains `active: true` at zero level per Rule 177, any effect whose effective wet mix/drive/depth is `0` (or `active: false`) keeps its wet path silenced and its LFO idled, and muted tracks gate signal at the input node so idle/muted tracks do not waste CPU or accumulate filter noise.
+3. **Filter & Feedback Safety Clamping (`NaN` Prevention)**:
+   - All `BiquadFilterNode` frequencies are strictly clamped to $[20\text{ Hz}, \min(20000\text{ Hz}, 0.45 \times f_s)]$, `Q` values are clamped to finite safe bounds ($[0.1, 18.0]$), `exponentialRampToValueAtTime` targets are clamped to $\ge 0.0001$, and Wah envelope follower modulation is bounded so filter coefficients can never blow up to `NaN` or `Infinity`.
+4. **Universal Voice & Subgraph Lifecycle Management**:
+   - Every procedural synthesis voice registers its oscillators and intermediate filter/gain/delay subgraphs for automatic disconnection upon note completion (`stopTime`), preventing zombie node accumulation and enforcing polyphony limits (`MAX_GLOBAL_ACTIVE_VOICES = 36`, `MAX_TRACK_ACTIVE_VOICES = 6`).
+5. **Cached Waveshaper Lookup Tables**:
+   - Waveshaper transfer curves (`makeHardDistortionCurve`, `makeOverdriveSaturationCurve`, `makeTapeSaturationCurve`, `makeBitcrushCurve`) quantize their input parameter and cache `Float32Array` tables instead of reallocating 44,100 floats on every mouse-move event.
+
+---
+
+## 6. Real-Time FX Automation Recording & Replay Engine (Rule 183)
+
+1. **Persistent Unique Track Identifier (`trackUid`)**:
+   - Every track is assigned a unique monotonic integer `trackUid` (`nextTrackUidCounter++`) upon creation, preserved across Project Save/Load and Undo Remove so automation maps reliably even if tracks are deleted and recreated mid-performance.
+2. **Per-Window & Global Transport Controls**:
+   - **Master FX & Track FX Headers**: Provide `FX Rec` (toggle), `FX Play`, `FX Stop`, `FX Save`, and `FX Load`.
+   - **A/V Studio Header**: Provides global `FX Rec All` (toggle), `FX Play All`, `FX Stop All`, `FX Save All`, and `FX Load All`.
+3. **Real-Time Slider Capture & Live Manual Override (Punch-In)**:
+   - When `FX Rec` is active, any slider or toggle interaction records `{ t: msOffset, target, trackUid, trackIndex, param, val }`.
+   - During `FX Play`, a $25\text{ ms}$ scheduler replays events in real time. Touching or dragging any slider (`mousedown`/`pointerdown`/`touchstart`/`input`) immediately adds that parameter key to `punchedInParams`, allowing smooth live manual override for the remainder of the replay pass.
+4. **Synchronized Audio + FX Recording & Timestamp Offset**:
+   - The **Record Audio** modal includes an **FX Rec All (Sync)** checkbox (enabled by default). Recording with this checked captures audio and FX movements simultaneously and exports both `.wav` and `.fx.json` on Save while purging the temporary FX recording buffer.
+   - **FX Load All** prompts for an optional starting timestamp (`mm:ss` or seconds), fast-forwarding all parameter states up to $t_{\text{start}}$ and beginning real-time playback immediately from that offset.
+
+---
+
+## 7. Procedural Sound Synthesis Engines (Rule 182)
+
+All special prompt synthesizers support **100 deterministic seed variations (`1..100`)**, react to track/master **Volume**, **Tempo/Speed**, **Pitch (cents)**, **Scale**, **Note Pressure**, and **12-Module FX**, and adhere to the **Equal Loudness Standard (~`0.72` peak)**:
+- **Vintage / Prog / Ambient / Early Industrial**:
+  - `:mellotron` (`playSynthesizedMellotron`): M400 tape-frame synthesis (Strawberry Flute, 3-Violin Chamber Strings, 8-Voice Choir, Brass) with mechanical tape-frame attack chirp and wow/flutter.
+  - `:frippertronics` (`playFrippertronicsLoop`): Robert Fripp dual-Revox sustaining guitar lead over modal harmonies with bounded, auto-disconnected tape-loop delay regeneration.
+  - `:eno` (`playEnoAmbientLandscape`): Ambient generative tape-slowed piano/bell chords over deep analog bass drones.
+  - `:shepard` (`playShepardToneGlissando`): 8-octave Gaussian-windowed infinitely rising or falling Shepard-Risset glissando.
+  - `:gristleizer` (`playGristleizerSound`): Throbbing Gristle VCA/VCF square/sawtooth LFO chop and resonant sweep.
+  - `:very_friendly` (`playVeryFriendlyChug`): Industrial rhythmic pulse and metallic noise modulation.
+  - `:cabaret_voltaire` (`startContinuousCabaretVoltaireEngine` / `playCabaretVoltaireEarly`, aliases `:cv`, `:cabaret`, `:cabvol`, `:nagnagnag`, `:nag`, `:no_escape`, `:noescape`, `:slugging`, `:sluggin`, `:jesus`): Early Sheffield period (1976–1982) across 100 seeds — Seeds 1–17 (*Nag Nag Nag* fuzz-bass, primitive drum box, EMS Synthi AKS filter shriek & vocal formant stabs), Seeds 18–34 (*No Escape* motorik beat, fuzz-organ hook & Chris Watson shortwave ring-mod squelches), Seeds 35–51 (*Sluggin' Fer Jesus* subterranean dub-funk bassline & preacher vocal tape-cutup loops), Seeds 52–68 (*Western Works* mechanical tape splice loops), Seeds 69–84 (*Red Mecca / Landslide* EDP Wasp bass & treated clarinet/sax dissonant reed wail), and Seeds 85–100 (*2x45 / Yashar* angular post-punk industrial funk & tuned FM percussion clatter).
+  - **13 Avant-Garde, Krautrock, Kosmische, Dub & Early Electronic Engines** (`startContinuousAvantPromptEngine` / `playAvantPromptSound`, all supporting seeds `1..100`):
+    - `:neubauten` (`:en`, `:einsturzende`, `:kollaps`): Einstürzende Neubauten scrap-metal oil-drum thuds, amplified steel spring clangs, power-drill FM whine, and Blixa Bargeld vocal formant shrieks.
+    - `:coil` (`:cl`, `:rotorvator`, `:horse_rotorvator`, `:scatology`): Ritual timpani, Fairlight/PPG octatonic/Phrygian-dominant bell chimes, backwards *Horse Rotorvator* brass swells, and *Anal Staircase* bass.
+    - `:tdream` (`:tdr`, `:tangerine_dream`, `:phaedra`, `:rubycon`): Berlin School unhurried, hypnotic Moog 960 8-step analog sequencer patterns (synced to `60 BPM` default master tempo) and phase-swept Mellotron string/flute pads.
+    - `:ondesmartenot` (`:om`, `:ondes`, `:messiaen`): 1928 Ondes Martenot *bague* ribbon continuous pitch glissandos, *touche d'intensité* swells, and sympathetic *Palme* / *Métallique* gong resonators.
+    - `:waterphone` (`:wp`, `:waters`): Richard Waters bowed/struck inharmonic bronze rods with sloshing water resonator pitch-bends.
+    - `:lee_perry` (`:lp`, `:lee_Perry`, `:black_ark`, `:king_tubby`, `:dub`): 1970s Kingston Black Ark sub-bass drop-ins, one-drop rimshots, stepped highpass skank chords, and kicked spring-reverb tank thunderclaps.
+    - `:silver_apples` (`:sa`, `:oscillations`, `:simeon`): 1968 Simeon 9-oscillator telegraph lead sweeps and pulsing bass chords over Danny Taylor's tribal tom/snare rhythms.
+    - `:shortwave` (`:sw`, `:numbers_station`, `:conet`, `:lincolnshire`): Cold War shortwave numbers stations (*Lincolnshire Poacher* / *Swedish Rhapsody* interval chimes, SSB heterodyne carrier whistle, ionospheric static, and spoken cipher digits).
+    - `:drwho` (`:dw`, `:delia`, `:radiophonic`, `:bbc`): 1963 Delia Derbyshire BBC Radiophonic Workshop spliced tape-loop bass gallop, Jason wobbulator sine glissando, and TARDIS scrape.
+    - `:tee` (`:kw`, `:kraftwerk`, `:transeurope`): 1977 Kraftwerk *Trans-Europe Express* metallic rail-clatter rhythm, Synthanorma 16-step bass sequence, and Vako Orchestron choir motif.
+    - `:halleluwah` (`:hallewah`, `:can`, `:tago_mago`, `:vitamin_c`, `:hal`): 1971 Can Jaki Liebezeit laid-back funk-mantra pocket drumming (synced to `60 BPM` default master tempo), Holger Czukay ostinato bass, and Irmin Schmidt ring-modulated Farfisa stabs.
+    - `:autobahn` (`:ab`): 1974 Kraftwerk *Autobahn* Minimoog resonant octave-chug bass, Doppler highway car pass-by whooshes, and soaring flute/synth lead melody.
+    - `:neu` (`:hal`, `:hallogallo`, `:motorik`, `:kraut`): 1972 Neu! *Hallogallo* Klaus Dinger 4/4 Apache motorik beat, pedal bass, and Michael Rother phase-shifted octave-gliding guitar drones.
+  - **Steve Albini / Big Black / Shellac Guitar Synthesizer** (`startContinuousAlbiniEngine` / `playAlbiniGuitar`, aliases `:albini`, `:steve_albini`, `:bigblack`, `:shellac`, `:kerosene`, `:ker`, `:passing`, `:pass`, `:passing_complexion`, `:badpenny`, `:bad_penny`):
+    - Recreates Steve Albini's signature guitar sound across Big Black and Shellac (1984–2007) spanning 100 variation seeds with aluminum-neck guitar transients, copper-pick noise scrapes, Intersound IVP preamp peaking EQ distortion, and mechanical/dry acoustic percussion:
+      - **Seeds 1–25: Big Black — "Kerosene" (1986, *Atomizer*)**: Travis Bean / Veleno solid aluminum-neck drone, copper plectrum attack, searing minor-second and tritone riff dyads (E minor, F, Bb, B), cold mechanical Roland TR-606 drum machine.
+      - **Seeds 26–50: Big Black — "Passing Complexion" (1986, *Atomizer*)**: Razor-sharp high treble edge, high-Q bandpass metal pick scrapes, buzzsaw Intersound IVP overdrive, jagged syncopated stabs, and sudden gated silences.
+      - **Seeds 51–75: Big Black — "Bad Penny" / "Cables" / "Racer-X" (1984–1987)**: Menacing industrial noise-rock power riffs, low D / Drop D aluminum clank, heavy grinding industrial groove.
+      - **Seeds 76–100: Shellac — "Prayer to God" / "At Action Park" (1994–2007)**: Minimalist math-rock / noise-rock dynamic tension, Travis Bean TB1000S direct into Intersound IVP preamp, extreme dynamic range (whisper to concussive blast), Todd Trainer dry uncompressed room drums.
+  - `:reacto` (`startTrackContinuousSoundEngine`): Multi-oscillator continuous drone/arpeggiator engine.
+- **Acoustic / Folk / Percussion / Foley**:
+  - `:flute` (`playSynthesizedFlute`), `:whistle` (`playHumanWhistleLayer`), `:medieval` (`playMedievalInstrumentNote`), `:isorhythm` (`playIsorhythmDemo`).
+  - `:brushes` (`playJazzBrushStirs`), `:kickdrum` (`playDrummerKickDrum`).
+  - `:seagulls` (`playSeagullCalls`), `:duck` (`playDuckQuackVocalizations`), `:splash` (`playWaterSplashAcoustic`), `:fireworks` (`playSynthesizedFireworks`), `:crying` (`playHumanCryingLayer`).
+
+---
+
+## 8. Server Startup & Troubleshooting Guide
+
+### 8.1 Starting the Server
+From `/Users/fred/dev/haskell/Lutu`:
+```bash
+# Run the compiled binary directly on http://localhost:3000/
+./lutu-web
+
+# Or rebuild and run via Cabal if Haskell source files changed:
+cabal build exe:lutu-web && ./lutu-web
+```
+
+### 8.2 Troubleshooting Common Issues
+1. **Port 3000 Already in Use (`resource busy`)**:
+   ```bash
+   lsof -i :3000
+   pkill -f lutu-web
+   ./lutu-web
+   ```
+2. **Browser Audio Suspended or Unresponsive**:
+   - Click anywhere on the page or toggle **Sound: ON** to resume the browser's `AudioContext`.
+   - Type `:purge` to clear all tracks and reset the audio graph, or `:reset` to zero all Master and Track FX modules.

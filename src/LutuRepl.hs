@@ -15,7 +15,7 @@ import LutuState ( Eval, debugInit, disableDebug, enableDebugToFile, enableDebug
 
 import Control.Monad.State (liftIO, put, get, gets)
 import Text.Read (readMaybe)
-import Data.Char (isDigit, isSpace)
+import Data.Char (isDigit, isSpace, toLower)
 import Data.List (intercalate, isPrefixOf)
 import Data.List.Split (splitOn)
 import System.Exit (exitSuccess)
@@ -103,16 +103,43 @@ loop = do
 processInput :: String -> Eval String
 processInput line = do 
   let trimmed = dropWhile isSpace line
-  if isPrefixOf ":addfave" trimmed
-    then let arg = dropWhile isSpace (drop 8 trimmed)
-         in if null arg
-              then return "⭐ Usage: :addfave <expression_or_prompt>"
-              else return $ "⭐ Added '" ++ arg ++ "' to favorites"
-  else if isPrefixOf ":delfave" trimmed
-    then let arg = dropWhile isSpace (drop 8 trimmed)
-         in if null arg
-              then return "🗑️ Usage: :delfave <expression_or_prompt>"
-              else return $ "🗑️ Removed '" ++ arg ++ "' from favorites"
+  let lowerInput = map (\c -> if c >= 'A' && c <= 'Z' then toEnum (fromEnum c + 32) else c) trimmed
+  let isAddFave = isPrefixOf ":addfave" lowerInput || isPrefixOf ":addfav" lowerInput || isPrefixOf "addfave" lowerInput || isPrefixOf "addfav" lowerInput
+  let isDelFave = isPrefixOf ":delfave" lowerInput || isPrefixOf ":delfav" lowerInput || isPrefixOf "delfave" lowerInput || isPrefixOf "delfav" lowerInput
+  let isFavesCmd = lowerInput `elem` [":favorites", "favorites", ":faves", "faves", ":favs", "favs"]
+  if isAddFave
+    then let arg = dropWhile isSpace (dropWhile (not . isSpace) trimmed)
+             items = splitFaveItems arg
+         in return $ formatAddFaveResult items
+  else if isDelFave
+    then let arg = dropWhile isSpace (dropWhile (not . isSpace) trimmed)
+             items = splitFaveItems arg
+         in return $ formatDelFaveResult items
+  else if isFavesCmd
+    then return "⭐ Favorites: (View and manage in the A/V Studio or Special Prompts Directory)"
+  else if isPrefixOf ":audio " trimmed || isPrefixOf ":loadwav " trimmed || isPrefixOf ":audiotrack " trimmed
+    then let p = dropWhile isSpace (dropWhile (/= ' ') trimmed)
+         in if null p
+              then return "🎵 Usage: :audio <path_to_audio_file>"
+              else return $ "🎵 Loading audio track from path: " ++ p
+  else if lowerInput == ":list" || lowerInput == "list" || lowerInput == ":prompts" || lowerInput == ":list window" || lowerInput == ":list standalone" || lowerInput == ":list pop" || lowerInput == ":list popup" || lowerInput == ":prompts window"
+    then return "📋 Special Audio Prompts Directory opened in separate window"
+  else if lowerInput == "clean" || isPrefixOf "clean " lowerInput
+    then let arg = dropWhile isSpace (drop 5 lowerInput)
+         in case words arg of
+              ["master"]   -> return "✨ All Master effects reset to zero (Volume, Tempo & Panning preserved)"
+              ["track", t] -> return $ "✨ All effects on Track " ++ t ++ " reset to zero (Volume, Tempo & Panning preserved)"
+              [t]          -> return $ "✨ All effects on Track " ++ t ++ " reset to zero (Volume, Tempo & Panning preserved)"
+              []           -> return "✨ All effects on Master and tracks reset to zero (Volume, Tempo & Panning preserved)"
+              _            -> return "✨ All effects reset to zero (Volume, Tempo & Panning preserved)"
+  else if lowerInput == "reset" || isPrefixOf "reset " lowerInput
+    then let arg = dropWhile isSpace (drop 5 lowerInput)
+         in case words arg of
+              ["master"]   -> return "🔄 Master factory reset to defaults (Volume, Tempo, Panning & all effects reset)"
+              ["track", t] -> return $ "🔄 Track " ++ t ++ " factory reset to defaults (Volume, Tempo, Panning & all effects reset)"
+              [t]          -> return $ "🔄 Track " ++ t ++ " factory reset to defaults (Volume, Tempo, Panning & all effects reset)"
+              []           -> return "🔄 Master and all tracks factory reset to defaults"
+              _            -> return "🔄 Factory reset to defaults completed"
   else do 
     let subExprs = filter (not . null) $ splitOn "," $ stripWhitespace line
     results <- mapM processInputImpl subExprs
@@ -162,18 +189,32 @@ processInputImpl line =
     expr         -> evalCatchallCmd expr
 
 handleColonPrompt :: String -> Eval String
-handleColonPrompt cmd = do
+handleColonPrompt rawCmd = do
+  let cmd = map (\c -> if c >= 'A' && c <= 'Z' then toEnum (fromEnum c + 32) else c) rawCmd
   case words cmd of
-    (":addfave" : rest) -> if null rest
-                             then return "⭐ Usage: :addfave <expression_or_prompt>"
-                             else return $ "⭐ Added '" ++ unwords rest ++ "' to favorites"
-    (":delfave" : rest) -> if null rest
-                             then return "🗑️ Usage: :delfave <expression_or_prompt>"
-                             else return $ "🗑️ Removed '" ++ unwords rest ++ "' from favorites"
-    [":favorites"]     -> return "⭐ Favorites: (View and manage in the A/V Studio or Special Prompts Directory)"
-    [":favs"]          -> return "⭐ Favorites: (View and manage in the A/V Studio or Special Prompts Directory)"
-    [":faves"]         -> return "⭐ Favorites: (View and manage in the A/V Studio or Special Prompts Directory)"
+    (c : _) | c `elem` [":addfave", ":addfav", "addfave", "addfav"] ->
+      let arg = dropWhile isSpace (dropWhile (not . isSpace) (dropWhile isSpace rawCmd))
+          items = splitFaveItems arg
+      in return $ formatAddFaveResult items
+    (c : _) | c `elem` [":delfave", ":delfav", "delfave", "delfav"] ->
+      let arg = dropWhile isSpace (dropWhile (not . isSpace) (dropWhile isSpace rawCmd))
+          items = splitFaveItems arg
+      in return $ formatDelFaveResult items
+    [c] | c `elem` [":favorites", "favorites", ":favs", "favs", ":faves", "faves"] ->
+      return "⭐ Favorites: (View and manage in the A/V Studio or Special Prompts Directory)"
     [":shepard", "tone"] -> return "🌀 Psychoacoustic Shepard-Risset infinitely rising pitch glissando playing"
+    (":clean" : rest)  -> case rest of
+      ["master"]   -> return "✨ All Master effects reset to zero (Volume, Tempo & Panning preserved)"
+      ["track", t] -> return $ "✨ All effects on Track " ++ t ++ " reset to zero (Volume, Tempo & Panning preserved)"
+      [t]          -> return $ "✨ All effects on Track " ++ t ++ " reset to zero (Volume, Tempo & Panning preserved)"
+      []           -> return "✨ All effects on Master and tracks reset to zero (Volume, Tempo & Panning preserved)"
+      _            -> return "✨ All effects reset to zero (Volume, Tempo & Panning preserved)"
+    (":reset" : rest)  -> case rest of
+      ["master"]   -> return "🔄 Master factory reset to defaults (Volume, Tempo, Panning & all effects reset)"
+      ["track", t] -> return $ "🔄 Track " ++ t ++ " factory reset to defaults (Volume, Tempo, Panning & all effects reset)"
+      [t]          -> return $ "🔄 Track " ++ t ++ " factory reset to defaults (Volume, Tempo, Panning & all effects reset)"
+      []           -> return "🔄 Master and all tracks factory reset to defaults"
+      _            -> return "🔄 Factory reset to defaults completed"
     _ -> case lookupPromptMsg cmd of
       Just msg -> return msg
       Nothing  ->
@@ -182,11 +223,14 @@ handleColonPrompt cmd = do
         in if not (null digits) && ((length digits <= 2 && digits /= "0" && digits /= "00") || digits == "100")
              then case lookupPromptMsg base of
                     Just msg -> return $ msg ++ " (variation seed " ++ digits ++ ")"
-                    Nothing  -> evalCatchallCmd cmd
-             else evalCatchallCmd cmd
+                    Nothing  -> evalCatchallCmd rawCmd
+             else evalCatchallCmd rawCmd
 
 lookupPromptMsg :: String -> Maybe String
 lookupPromptMsg p = case p of
+  ":pause"            -> Just "⏸️ Audio engine paused (frozen in place)"
+  ":p"                -> Just "⏸️ Audio engine paused (frozen in place)"
+  ":resume"           -> Just "🔊 Audio engine resumed"
   ":techno"           -> Just "⚡ 4/4 136 BPM Techno Layer added to A/V Studio tracks"
   ":mary"             -> Just "🐑 'Mary Had A Little Lamb' Layer added to A/V Studio tracks"
   ":monks"            -> Just "🧘 Tibetan Gyuto Tantric Monks Overtone Drone playing"
@@ -247,10 +291,25 @@ lookupPromptMsg p = case p of
   ":slide"            -> Just "🎸 Bottleneck glass slide acoustic/resonator guitar riff playing"
   ":whammybar"        -> Just "⚡ Electric guitar whammy bar divebomb & flutter vibrato playing"
   ":whammy"           -> Just "⚡ Electric guitar whammy bar divebomb & flutter vibrato playing"
-  ":list"             -> Just "📋 Special Audio Prompts Directory opened in foreground window"
-  ":prompts"          -> Just "📋 Special Audio Prompts Directory opened in foreground window"
+  ":list"             -> Just "📋 Special Audio Prompts Directory opened in separate window"
+  ":prompts"          -> Just "📋 Special Audio Prompts Directory opened in separate window"
+  "list"              -> Just "📋 Special Audio Prompts Directory opened in separate window"
+  "prompts"           -> Just "📋 Special Audio Prompts Directory opened in separate window"
+  ":list window"      -> Just "📋 Special Audio Prompts Directory opened in separate window"
+  ":list standalone"  -> Just "📋 Special Audio Prompts Directory opened in separate window"
+  ":list pop"         -> Just "📋 Special Audio Prompts Directory opened in separate window"
+  ":list popup"       -> Just "📋 Special Audio Prompts Directory opened in separate window"
+  ":prompts window"   -> Just "📋 Special Audio Prompts Directory opened in separate window"
+  ":listwindow"       -> Just "📋 Special Audio Prompts Directory opened in separate window"
+  ":liststandalone"   -> Just "📋 Special Audio Prompts Directory opened in separate window"
+  ":listpop"          -> Just "📋 Special Audio Prompts Directory opened in separate window"
+  ":listpopup"        -> Just "📋 Special Audio Prompts Directory opened in separate window"
+  ":promptswindow"    -> Just "📋 Special Audio Prompts Directory opened in separate window"
+  "listwindow"        -> Just "📋 Special Audio Prompts Directory opened in separate window"
+  "promptswindow"     -> Just "📋 Special Audio Prompts Directory opened in separate window"
   ":mellotron"        -> Just "🎻 Mellotron M400 vintage magnetic tape strings playing"
   ":heroes"           -> Just "🎸 Robert Fripp 'Heroes' infinite feedback singing guitar playing"
+  ":fripp"            -> Just "📼 Robert Fripp dual-tape-loop sound-on-sound delay playing"
   ":frippertronics"   -> Just "📼 Robert Fripp dual-tape-loop sound-on-sound delay playing"
   ":eno"              -> Just "🎹 Brian Eno ambient tape soundscape & sparse piano/bells playing"
   ":shepard"          -> Just "🌀 Psychoacoustic Shepard-Risset infinitely rising pitch glissando playing"
@@ -268,12 +327,324 @@ lookupPromptMsg p = case p of
   ":djent"            -> Just "⚡ 8-string palm-muted staccato djent guitar chugs with punchy attack playing"
   ":asmr"             -> Just "🎧 Binaural ASMR triggers: soft whispers, mic taps, crinkles & ear brushing playing"
   ":voltage"          -> Just "⚡ High-voltage electricity: Tesla coil arcs, crackling sparks & 60Hz transformer hum playing"
+  ":seagulls"         -> Just "🐦 Coastal seagulls calling and flock cries playing"
+  ":seagull"          -> Just "🐦 Coastal seagulls calling and flock cries playing"
+  ":brushes"          -> Just "🥁 Jazz snare wire brush stirs, swishes and taps playing"
+  ":brush"            -> Just "🥁 Jazz snare wire brush stirs, swishes and taps playing"
+  ":duck"             -> Just "🦆 Mallard duck acoustic quacks and vocalizations playing"
+  ":quack"            -> Just "🦆 Mallard duck acoustic quacks and vocalizations playing"
+  ":kickdrum"         -> Just "🥁 Drummer bass drum instrument: punchy to feathered to boomy playing"
+  ":bassdrum"         -> Just "🥁 Drummer bass drum instrument: punchy to feathered to boomy playing"
+  ":kick"             -> Just "🥁 Drummer bass drum instrument: punchy to feathered to boomy playing"
+  ":bd"               -> Just "🥁 Drummer bass drum instrument: punchy to feathered to boomy playing"
+  ":flanger_sweep"    -> Just "✈️ Jet Flanger: Resonant comb-filtered sub-bass sweep & jet whoosh playing"
+  ":jet_stream"       -> Just "✈️ Jet Flanger: Resonant comb-filtered sub-bass sweep & jet whoosh playing"
+  ":flanger"          -> Just "✈️ Jet Flanger: Resonant comb-filtered sub-bass sweep & jet whoosh playing"
+  ":chiptune_arcade"  -> Just "👾 8-Bit Chiptune Arcade: Quantized pulse-wave arpeggio & retro game SFX playing"
+  ":bitcrush_8bit"    -> Just "👾 8-Bit Chiptune Arcade: Quantized pulse-wave arpeggio & retro game SFX playing"
+  ":chiptune"         -> Just "👾 8-Bit Chiptune Arcade: Quantized pulse-wave arpeggio & retro game SFX playing"
+  ":arcade"           -> Just "👾 8-Bit Chiptune Arcade: Quantized pulse-wave arpeggio & retro game SFX playing"
+  ":dalek_ringmod"    -> Just "🛸 Dalek Ring Modulator: Robotic speech formant & inharmonic metallic bell clangs playing"
+  ":metallic_clang"   -> Just "🛸 Dalek Ring Modulator: Robotic speech formant & inharmonic metallic bell clangs playing"
+  ":dalek"            -> Just "🛸 Dalek Ring Modulator: Robotic speech formant & inharmonic metallic bell clangs playing"
+  ":funky_clav_wah"   -> Just "🎛️ Funky Clavinet Wah: Envelope-follower resonant auto-wah funk groove playing"
+  ":auto_wah_groove"  -> Just "🎛️ Funky Clavinet Wah: Envelope-follower resonant auto-wah funk groove playing"
+  ":clav"             -> Just "🎛️ Funky Clavinet Wah: Envelope-follower resonant auto-wah funk groove playing"
+  ":wah"              -> Just "🎛️ Funky Clavinet Wah: Envelope-follower resonant auto-wah funk groove playing"
+  ":modular_drone"    -> Just "🎛️ Buchla Modular Drone: West Coast FM bongo plucks & generative vactrol texture playing"
+  ":buchla_bongo"     -> Just "🎛️ Buchla Modular Drone: West Coast FM bongo plucks & generative vactrol texture playing"
+  ":modular"          -> Just "🎛️ Buchla Modular Drone: West Coast FM bongo plucks & generative vactrol texture playing"
+  ":buchla"           -> Just "🎛️ Buchla Modular Drone: West Coast FM bongo plucks & generative vactrol texture playing"
+  ":tibetan_singing_bowl" -> Just "🧘 Tibetan Singing Bowl: Bronze acoustic bell overtones & meditative rim friction playing"
+  ":singing_bowl"     -> Just "🧘 Tibetan Singing Bowl: Bronze acoustic bell overtones & meditative rim friction playing"
+  ":bowl"             -> Just "🧘 Tibetan Singing Bowl: Bronze acoustic bell overtones & meditative rim friction playing"
+  ":gamelan_pelog"    -> Just "🏮 Indonesian Gamelan Ensemble: Bronze metallophone kotekan & ombak beating playing"
+  ":gamelan_slendro"  -> Just "🏮 Indonesian Gamelan Ensemble: Bronze metallophone kotekan & ombak beating playing"
+  ":gamelan"          -> Just "🏮 Indonesian Gamelan Ensemble: Bronze metallophone kotekan & ombak beating playing"
+  ":pelog"            -> Just "🏮 Indonesian Gamelan Ensemble: Bronze metallophone kotekan & ombak beating playing"
+  ":slendro"          -> Just "🏮 Indonesian Gamelan Ensemble: Bronze metallophone kotekan & ombak beating playing"
+  ":whistle"          -> Just "😙 Expressive human whistling with melodic vibrato & portamento playing"
+  ":whs"              -> Just "😙 Expressive human whistling with melodic vibrato & portamento playing"
+  ":wsl"              -> Just "😙 Expressive human whistling with melodic vibrato & portamento playing"
+  ":whi"              -> Just "😙 Expressive human whistling with melodic vibrato & portamento playing"
+  ":crying"           -> Just "😭 Expressive human crying vocalization (whimpering to bawling) playing"
+  ":cry"              -> Just "😭 Expressive human crying vocalization (whimpering to bawling) playing"
+  ":cr"               -> Just "😭 Expressive human crying vocalization (whimpering to bawling) playing"
+  ":gristleizer"      -> Just "🎛️ Carter Gristleizer VCF/VCA pulse and sweep playing"
+  ":gristle"          -> Just "🎛️ Carter Gristleizer VCF/VCA pulse and sweep playing"
+  ":gz"               -> Just "🎛️ Carter Gristleizer VCF/VCA pulse and sweep playing"
+  ":grz"              -> Just "🎛️ Carter Gristleizer VCF/VCA pulse and sweep playing"
+  ":very_friendly"    -> Just "🏭 Throbbing Gristle 'Very Friendly' industrial 16th-note analog chug playing"
+  ":chug"             -> Just "🏭 Throbbing Gristle 'Very Friendly' industrial 16th-note analog chug playing"
+  ":vf"               -> Just "🏭 Throbbing Gristle 'Very Friendly' industrial 16th-note analog chug playing"
+  ":chg"              -> Just "🏭 Throbbing Gristle 'Very Friendly' industrial 16th-note analog chug playing"
+  ":cabaret_voltaire" -> Just "📼 Cabaret Voltaire early Sheffield industrial (Nag Nag Nag / No Escape / Sluggin' Fer Jesus) playing"
+  ":cv"               -> Just "📼 Cabaret Voltaire early Sheffield industrial (Nag Nag Nag / No Escape / Sluggin' Fer Jesus) playing"
+  ":cabaret"          -> Just "📼 Cabaret Voltaire early Sheffield industrial (Nag Nag Nag / No Escape / Sluggin' Fer Jesus) playing"
+  ":cabvol"           -> Just "📼 Cabaret Voltaire early Sheffield industrial (Nag Nag Nag / No Escape / Sluggin' Fer Jesus) playing"
+  ":nagnagnag"        -> Just "📼 Cabaret Voltaire 'Nag Nag Nag' relentless fuzz-bass ostinato & Synthi sweep playing"
+  ":nag"              -> Just "📼 Cabaret Voltaire 'Nag Nag Nag' relentless fuzz-bass ostinato & Synthi sweep playing"
+  ":no_escape"        -> Just "📼 Cabaret Voltaire 'No Escape' motorik drum box, fuzz riff & shortwave squelch playing"
+  ":noescape"         -> Just "📼 Cabaret Voltaire 'No Escape' motorik drum box, fuzz riff & shortwave squelch playing"
+  ":slugging"         -> Just "📼 Cabaret Voltaire 'Sluggin' Fer Jesus' Sheffield dub-funk bassline & preacher tape cut-up playing"
+  ":sluggin"          -> Just "📼 Cabaret Voltaire 'Sluggin' Fer Jesus' Sheffield dub-funk bassline & preacher tape cut-up playing"
+  ":jesus"            -> Just "📼 Cabaret Voltaire 'Sluggin' Fer Jesus' Sheffield dub-funk bassline & preacher tape cut-up playing"
+  ":neubauten"        -> Just "🔩 Einstürzende Neubauten scrap-metal spring-tank percussion, power-drill noise & Bargeld vocal shriek playing"
+  ":einsturzende"     -> Just "🔩 Einstürzende Neubauten scrap-metal spring-tank percussion, power-drill noise & Bargeld vocal shriek playing"
+  ":kollaps"          -> Just "🔩 Einstürzende Neubauten 'Kollaps' scrap-metal spring-tank percussion & Bargeld vocal shriek playing"
+  ":en"               -> Just "🔩 Einstürzende Neubauten scrap-metal spring-tank percussion, power-drill noise & Bargeld vocal shriek playing"
+  ":coil"             -> Just "🌘 Coil esoteric industrial: Fairlight/PPG bell chimes, ritual timpani & Horse Rotorvator brass swells playing"
+  ":rotorvator"       -> Just "🌘 Coil 'Horse Rotorvator' ritual timpani, PPG bells & backwards brass swells playing"
+  ":horse_rotorvator" -> Just "🌘 Coil 'Horse Rotorvator' ritual timpani, PPG bells & backwards brass swells playing"
+  ":scatology"        -> Just "🌘 Coil 'Scatology' esoteric industrial chimes & subterranean bass playing"
+  ":cl"               -> Just "🌘 Coil esoteric industrial: Fairlight/PPG bell chimes, ritual timpani & Horse Rotorvator brass swells playing"
+  ":tdream"           -> Just "🌌 Tangerine Dream 'Phaedra / Rubycon' ratcheting Moog 960 analog sequencer & phaser Mellotron playing"
+  ":tangerine_dream"  -> Just "🌌 Tangerine Dream 'Phaedra / Rubycon' ratcheting Moog 960 analog sequencer & phaser Mellotron playing"
+  ":phaedra"          -> Just "🌌 Tangerine Dream 'Phaedra' ratcheting Moog 960 analog sequencer & phaser Mellotron playing"
+  ":rubycon"          -> Just "🌌 Tangerine Dream 'Rubycon' ratcheting Moog 960 analog sequencer & phaser Mellotron playing"
+  ":tdr"              -> Just "🌌 Tangerine Dream 'Phaedra / Rubycon' ratcheting Moog 960 analog sequencer & phaser Mellotron playing"
+  ":ondesmartenot"    -> Just "🎹 Ondes Martenot (1928) bague ribbon glissando with Palme 12-string & Métallique gong resonators playing"
+  ":ondes_martenot"   -> Just "🎹 Ondes Martenot (1928) bague ribbon glissando with Palme 12-string & Métallique gong resonators playing"
+  ":ondes"            -> Just "🎹 Ondes Martenot (1928) bague ribbon glissando with Palme 12-string & Métallique gong resonators playing"
+  ":messiaen"         -> Just "🎹 Ondes Martenot (1928) bague ribbon glissando with Palme 12-string & Métallique gong resonators playing"
+  ":om"               -> Just "🎹 Ondes Martenot (1928) bague ribbon glissando with Palme 12-string & Métallique gong resonators playing"
+  ":waterphone"       -> Just "💧 Richard Waters Waterphone: bowed bronze rods over water-filled steel resonator bowl playing"
+  ":waters"           -> Just "💧 Richard Waters Waterphone: bowed bronze rods over water-filled steel resonator bowl playing"
+  ":wp"               -> Just "💧 Richard Waters Waterphone: bowed bronze rods over water-filled steel resonator bowl playing"
+  ":wph"              -> Just "💧 Richard Waters Waterphone: bowed bronze rods over water-filled steel resonator bowl playing"
+  ":lee_perry"        -> Just "🎛️ Lee 'Scratch' Perry Black Ark 1970s Kingston dub: heavy sub-bass, spring-tank thunderclap & Space Echo skank playing"
+  ":leeperry"         -> Just "🎛️ Lee 'Scratch' Perry Black Ark 1970s Kingston dub: heavy sub-bass, spring-tank thunderclap & Space Echo skank playing"
+  ":black_ark"        -> Just "🎛️ Lee 'Scratch' Perry Black Ark 1970s Kingston dub: heavy sub-bass, spring-tank thunderclap & Space Echo skank playing"
+  ":blackark"         -> Just "🎛️ Lee 'Scratch' Perry Black Ark 1970s Kingston dub: heavy sub-bass, spring-tank thunderclap & Space Echo skank playing"
+  ":king_tubby"       -> Just "🎛️ King Tubby / Lee 'Scratch' Perry 1970s Kingston dub: heavy sub-bass, spring-tank thunderclap & Space Echo skank playing"
+  ":dub"              -> Just "🎛️ Lee 'Scratch' Perry Black Ark 1970s Kingston dub: heavy sub-bass, spring-tank thunderclap & Space Echo skank playing"
+  ":lp"               -> Just "🎛️ Lee 'Scratch' Perry Black Ark 1970s Kingston dub: heavy sub-bass, spring-tank thunderclap & Space Echo skank playing"
+  ":silver_apples"    -> Just "🛸 Silver Apples (1968) Simeon 9-oscillator telegraph sweeps & Danny Taylor tribal pulse playing"
+  ":silverapples"     -> Just "🛸 Silver Apples (1968) Simeon 9-oscillator telegraph sweeps & Danny Taylor tribal pulse playing"
+  ":oscillations"     -> Just "🛸 Silver Apples 'Oscillations' (1968) Simeon 9-oscillator telegraph sweeps & tribal pulse playing"
+  ":simeon"           -> Just "🛸 Silver Apples (1968) Simeon 9-oscillator telegraph sweeps & Danny Taylor tribal pulse playing"
+  ":sa"               -> Just "🛸 Silver Apples (1968) Simeon 9-oscillator telegraph sweeps & Danny Taylor tribal pulse playing"
+  ":shortwave"        -> Just "📻 Cold War Shortwave Numbers Station (The Conet Project): interval chimes, heterodyne whistle & cipher voice playing"
+  ":numbers_station"  -> Just "📻 Cold War Shortwave Numbers Station (The Conet Project): interval chimes, heterodyne whistle & cipher voice playing"
+  ":conet"            -> Just "📻 Cold War Shortwave Numbers Station (The Conet Project): interval chimes, heterodyne whistle & cipher voice playing"
+  ":lincolnshire"     -> Just "📻 Cold War Shortwave Numbers Station (Lincolnshire Poacher): interval chimes, heterodyne whistle & cipher voice playing"
+  ":sw"               -> Just "📻 Cold War Shortwave Numbers Station (The Conet Project): interval chimes, heterodyne whistle & cipher voice playing"
+  ":drwho"            -> Just "🌀 BBC Radiophonic Workshop / Delia Derbyshire (1963): spliced tape-loop bass gallop & wobbulator glissando playing"
+  ":doctor_who"       -> Just "🌀 BBC Radiophonic Workshop / Delia Derbyshire (1963): spliced tape-loop gallop & wobbulator glissando playing"
+  ":delia"            -> Just "🌀 BBC Radiophonic Workshop / Delia Derbyshire (1963): spliced tape-loop gallop & wobbulator glissando playing"
+  ":radiophonic"      -> Just "🌀 BBC Radiophonic Workshop / Delia Derbyshire (1963): spliced tape-loop gallop & wobbulator glissando playing"
+  ":bbc"              -> Just "🌀 BBC Radiophonic Workshop / Delia Derbyshire (1963): spliced tape-loop gallop & wobbulator glissando playing"
+  ":dw"               -> Just "🌀 BBC Radiophonic Workshop / Delia Derbyshire (1963): spliced tape-loop gallop & wobbulator glissando playing"
+  ":tee"              -> Just "🚂 Kraftwerk 'Trans-Europe Express' (1977) metallic rail rhythm, Synthanorma sequence & Orchestron choir playing"
+  ":transeurope"      -> Just "🚂 Kraftwerk 'Trans-Europe Express' (1977) metallic rail rhythm, Synthanorma sequence & Orchestron choir playing"
+  ":trans_europe_express" -> Just "🚂 Kraftwerk 'Trans-Europe Express' (1977) metallic rail rhythm, Synthanorma sequence & Orchestron choir playing"
+  ":kraftwerk"        -> Just "🚂 Kraftwerk 'Trans-Europe Express' (1977) metallic rail rhythm, Synthanorma sequence & Orchestron choir playing"
+  ":kw"               -> Just "🚂 Kraftwerk 'Trans-Europe Express' (1977) metallic rail rhythm, Synthanorma sequence & Orchestron choir playing"
+  ":halleluwah"       -> Just "🥁 Can 'Halleluwah / Tago Mago' (1971) Jaki Liebezeit funk-mantra drumming, Czukay tape splice & ring-mod organ playing"
+  ":hallewah"         -> Just "🥁 Can 'Halleluwah / Tago Mago' (1971) Jaki Liebezeit funk-mantra drumming, Czukay tape splice & ring-mod organ playing"
+  ":can"              -> Just "🥁 Can 'Halleluwah / Tago Mago' (1971) Jaki Liebezeit funk-mantra drumming, Czukay tape splice & ring-mod organ playing"
+  ":tago_mago"        -> Just "🥁 Can 'Tago Mago' (1971) Jaki Liebezeit funk-mantra drumming, Czukay tape splice & ring-mod organ playing"
+  ":vitamin_c"        -> Just "🥁 Can 'Vitamin C / Ege Bamyasi' (1972) Jaki Liebezeit funk-mantra drumming & organ stabs playing"
+  ":hal"              -> Just "🥁 Can 'Halleluwah / Tago Mago' (1971) Jaki Liebezeit funk-mantra drumming, Czukay tape splice & ring-mod organ playing"
+  ":autobahn"         -> Just "🛣️ Kraftwerk 'Autobahn' (1974) Minimoog octave-chug bass, Doppler car pass & soaring flute/synth melody playing"
+  ":ab"               -> Just "🛣️ Kraftwerk 'Autobahn' (1974) Minimoog octave-chug bass, Doppler car pass & soaring flute/synth melody playing"
+  ":neu"              -> Just "⚡ Neu! 'Hallogallo' (1972) Klaus Dinger 4/4 Apache motorik beat & Michael Rother phased guitar drone playing"
+  ":hallogallo"       -> Just "⚡ Neu! 'Hallogallo' (1972) Klaus Dinger 4/4 Apache motorik beat & Michael Rother phased guitar drone playing"
+  ":motorik"          -> Just "⚡ Neu! 'Hallogallo' (1972) Klaus Dinger 4/4 Apache motorik beat & Michael Rother phased guitar drone playing"
+  ":krautrock"        -> Just "⚡ Neu! 'Hallogallo' (1972) Klaus Dinger 4/4 Apache motorik beat & Michael Rother phased guitar drone playing"
+  ":kraut"            -> Just "⚡ Neu! 'Hallogallo' (1972) Klaus Dinger 4/4 Apache motorik beat & Michael Rother phased guitar drone playing"
+  ":kerosene"         -> Just "🎸 Steve Albini 'Kerosene' (Big Black 1986) aluminum-neck guitar drone, searing tritone riffs & Roland drum machine playing"
+  ":ker"              -> Just "🎸 Steve Albini 'Kerosene' (Big Black 1986) aluminum-neck guitar drone, searing tritone riffs & Roland drum machine playing"
+  ":passing"          -> Just "🎸 Steve Albini 'Passing Complexion' (Big Black 1986) razor-sharp guitar scrapes, buzzsaw overdrive & jagged syncopations playing"
+  ":pass"             -> Just "🎸 Steve Albini 'Passing Complexion' (Big Black 1986) razor-sharp guitar scrapes, buzzsaw overdrive & jagged syncopations playing"
+  ":passing_complexion" -> Just "🎸 Steve Albini 'Passing Complexion' (Big Black 1986) razor-sharp guitar scrapes, buzzsaw overdrive & jagged syncopations playing"
+  ":albini"           -> Just "🎸 Steve Albini guitar sound across Big Black & Shellac (Kerosene / Passing Complexion / Bad Penny / Prayer to God) playing"
+  ":steve_albini"     -> Just "🎸 Steve Albini guitar sound across Big Black & Shellac (Kerosene / Passing Complexion / Bad Penny / Prayer to God) playing"
+  ":bigblack"         -> Just "🎸 Big Black (Steve Albini) aluminum-neck guitar clang, copper-pick bite & Roland drum machine playing"
+  ":shellac"          -> Just "🎸 Shellac (Steve Albini) Travis Bean TB1000S, Intersound IVP preamp & explosive dynamic tension playing"
+  ":bad_penny"        -> Just "🎸 Big Black 'Bad Penny' industrial noise-rock grinding power riff playing"
+  ":badpenny"         -> Just "🎸 Big Black 'Bad Penny' industrial noise-rock grinding power riff playing"
+  -- Short 1-3 letter / acronym prompt aliases
+  ":tec"              -> Just "⚡ 4/4 136 BPM Techno Layer added to A/V Studio tracks"
+  ":tc"               -> Just "⚡ 4/4 136 BPM Techno Layer added to A/V Studio tracks"
+  ":mry"              -> Just "🐑 'Mary Had A Little Lamb' Layer added to A/V Studio tracks"
+  ":my"               -> Just "🐑 'Mary Had A Little Lamb' Layer added to A/V Studio tracks"
+  ":mnk"              -> Just "🧘 Tibetan Gyuto Tantric Monks Overtone Drone playing"
+  ":gy"               -> Just "🧘 Tibetan Gyuto Tantric Monks Overtone Drone playing"
+  ":th"               -> Just "⛈️ Thunder & Lightning atmospheric shockwave playing"
+  ":lt"               -> Just "⛈️ Thunder & Lightning atmospheric shockwave playing"
+  ":rn"               -> Just "🌧️ Rain atmosphere with micro-droplets playing"
+  ":wd"               -> Just "🌬️ Howling whistling wind gusts playing"
+  ":wn"               -> Just "🌬️ Howling whistling wind gusts playing"
+  ":wh"               -> Just "🐋 Whale song organic vocalization playing"
+  ":met"              -> Just "🔨 Loud metallic anvil & plate percussion playing"
+  ":mt"               -> Just "🔨 Loud metallic anvil & plate percussion playing"
+  ":zap"              -> Just "🎶 Frank Zappa-style polyrhythmic rosewood marimba tuplets playing"
+  ":zp"               -> Just "🎶 Frank Zappa-style polyrhythmic rosewood marimba tuplets playing"
+  ":mb"               -> Just "🎶 Frank Zappa-style polyrhythmic rosewood marimba tuplets playing"
+  ":ir"               -> Just "🎶 Auditioning Medieval Isorhythm (Talea Rhythm + Color Melodic Pitch Cycles)..."
+  ":mel"              -> Just "🎻 Mellotron M400 vintage magnetic tape strings playing"
+  ":str"              -> Just "🎻 Mellotron M400 vintage magnetic tape strings playing"
+  ":ch"               -> Just "👻 Spooky choral formant cluster cloud playing"
+  ":vc"               -> Just "👻 Spooky choral formant cluster cloud playing"
+  ":hr"               -> Just "🎸 Robert Fripp 'Heroes' infinite feedback singing guitar playing"
+  ":bw"               -> Just "🎸 Robert Fripp 'Heroes' infinite feedback singing guitar playing"
+  ":fr"               -> Just "📼 Robert Fripp dual-tape-loop sound-on-sound delay playing"
+  ":fp"               -> Just "📼 Robert Fripp dual-tape-loop sound-on-sound delay playing"
+  ":amb"              -> Just "🎹 Brian Eno ambient tape soundscape & sparse piano/bells playing"
+  ":shp"              -> Just "🌀 Psychoacoustic Shepard-Risset infinitely rising pitch glissando playing"
+  ":spl"              -> Just "💧 Water surface splash, bubble resonance & droplet spray playing"
+  ":wt"               -> Just "💧 Water surface splash, bubble resonance & droplet spray playing"
+  ":lig"              -> Just "👻 György Ligeti / Penderecki micropolyphonic choral cluster cloud playing"
+  ":pen"              -> Just "👻 Krzysztof Penderecki microtonal string/choral sound mass playing"
+  ":cld"              -> Just "👻 Microtonal atmospheric vocal cluster cloud playing"
+  ":spk"              -> Just "👻 Spooky micropolyphonic choir texture playing"
+  ":whh"              -> Just "⚡ Whitehouse extreme power electronics / synth screech playing"
+  ":td"               -> Just "⚡ Whitehouse 'To Die' screaming analog synthesizer noise playing"
+  ":ww"               -> Just "⚡ Whitehouse 'The White Whip' punishing harsh noise wall playing"
+  ":tg"               -> Just "🩸 Throbbing Gristle industrial electronic texture playing"
+  ":hl"               -> Just "🩸 Throbbing Gristle 'Hamburger Lady' eerie decaying industrial tape loop playing"
+  ":jn"               -> Just "⚡ Merzbow / Japanoise harsh noise feedback cluster playing"
+  ":tx"               -> Just "🪚 Texas Chainsaw industrial metallic buzzing drone playing"
+  ":cs"               -> Just "🪚 Two-stroke engine chainsaw with pull-cord start and throttle revs playing"
+  ":bs"               -> Just "⚙️ Industrial band saw screaming through hardened steel with motor load playing"
+  ":sbs"              -> Just "⚙️ Industrial band saw screaming through hardened steel with motor load playing"
+  ":shn"              -> Just "👻 The Shining sinister Moog drone & screeching cluster playing"
+  ":sh"               -> Just "👻 The Shining sinister Moog drone & screeching cluster playing"
+  ":fb"               -> Just "🎸 Larsen guitar/microphone acoustic feedback loop playing"
+  ":lar"              -> Just "🎸 Larsen guitar/microphone acoustic feedback loop playing"
+  ":el"               -> Just "🐘 Elephant resonant brass trumpet vocalization playing"
+  ":tr"               -> Just "🐘 Elephant resonant brass trumpet vocalization playing"
+  ":gun"              -> Just "💥 Gunshot supersonic shockwave and concussive blast playing"
+  ":sht"              -> Just "💥 Gunshot supersonic shockwave and concussive blast playing"
+  ":pst"              -> Just "💥 Gunshot supersonic shockwave and concussive blast playing"
+  ":pf"               -> Just "🌈 1967 Pink Floyd 'See Emily Play' psychedelic Farfisa organ swell playing"
+  ":em"               -> Just "🌈 1967 Pink Floyd 'See Emily Play' psychedelic Farfisa organ swell playing"
+  ":sep"              -> Just "🌈 1967 Pink Floyd 'See Emily Play' psychedelic Farfisa organ swell playing"
+  ":ins"              -> Just "🦗 Summer nocturnal insects & cicada stridulations playing"
+  ":cic"              -> Just "🦗 Summer nocturnal insects & cicada stridulations playing"
+  ":crk"              -> Just "🦗 Summer nocturnal insects & cicada stridulations playing"
+  ":stk"              -> Just "📡 Karlheinz Stockhausen Cologne electronic studio ring-modulated sine bursts playing"
+  ":shz"              -> Just "📡 Karlheinz Stockhausen Cologne electronic studio ring-modulated sine bursts playing"
+  ":pp"               -> Just "🎹 John Cage prepared piano damped metallic bolt & screw clangs playing"
+  ":cg"               -> Just "🎹 John Cage prepared piano damped metallic bolt & screw clangs playing"
+  ":rnd"              -> Just "🎲 Pure aleatory procedural entropy audio playing"
+  ":ent"              -> Just "🎲 Pure aleatory procedural entropy audio playing"
+  ":ip"               -> Just "🏖️ 'The Girl from Ipanema' Bossa Nova Layer playing"
+  ":thm"              -> Just "📻 Ethereal vacuum-tube Theremin heterodyne glissando playing"
+  ":gsl"              -> Just "🎸 Bottleneck glass slide acoustic/resonator guitar riff playing"
+  ":sld"              -> Just "🎸 Bottleneck glass slide acoustic/resonator guitar riff playing"
+  ":whm"              -> Just "⚡ Electric guitar whammy bar divebomb & flutter vibrato playing"
+  ":pl"               -> Just "✈️ Jet aircraft taking off: rising dual turbine whistle & concussive blast playing"
+  ":fh"               -> Just "🔬 Florian Hecker algorithmic microsound: granular clicks & chirps playing"
+  ":hck"              -> Just "🔬 Florian Hecker algorithmic microsound: granular clicks & chirps playing"
+  ":mor"              -> Just "🪩 Giorgio Moroder 16th-note analog disco bassline with resonant Moog sweep playing"
+  ":mr"               -> Just "🪩 Giorgio Moroder 16th-note analog disco bassline with resonant Moog sweep playing"
+  ":db"               -> Just "🎸 Doom sludge fuzz bass drone with crushing sub-harmonic distortion playing"
+  ":dm"               -> Just "🎸 Doom sludge fuzz bass drone with crushing sub-harmonic distortion playing"
+  ":wb"               -> Just "🎻 Jazz acoustic upright walking bass with swing feel and woody resonance playing"
+  ":wkb"              -> Just "🎻 Jazz acoustic upright walking bass with swing feel and woody resonance playing"
+  ":dj"               -> Just "⚡ 8-string palm-muted staccato djent guitar chugs with punchy attack playing"
+  ":as"               -> Just "🎧 Binaural ASMR triggers: soft whispers, mic taps, crinkles & ear brushing playing"
+  ":vlt"              -> Just "⚡ High-voltage electricity: Tesla coil arcs, crackling sparks & 60Hz transformer hum playing"
+  ":elc"              -> Just "⚡ High-voltage electricity: Tesla coil arcs, crackling sparks & 60Hz transformer hum playing"
+  ":sg"               -> Just "🐦 Coastal seagulls calling and flock cries playing"
+  ":br"               -> Just "🥁 Jazz snare wire brush stirs, swishes and taps playing"
+  ":dk"               -> Just "🦆 Mallard duck acoustic quacks and vocalizations playing"
+  ":qk"               -> Just "🦆 Mallard duck acoustic quacks and vocalizations playing"
+  ":kd"               -> Just "🥁 Drummer bass drum instrument: punchy to feathered to boomy playing"
+  ":fl"               -> Just "✈️ Jet Flanger: Resonant comb-filtered sub-bass sweep & jet whoosh playing"
+  ":flg"              -> Just "✈️ Jet Flanger: Resonant comb-filtered sub-bass sweep & jet whoosh playing"
+  ":chi"              -> Just "👾 8-Bit Chiptune Arcade: Quantized pulse-wave arpeggio & retro game SFX playing"
+  ":arc"              -> Just "👾 8-Bit Chiptune Arcade: Quantized pulse-wave arpeggio & retro game SFX playing"
+  ":dlk"              -> Just "🛸 Dalek Ring Modulator: Robotic speech formant & inharmonic metallic bell clangs playing"
+  ":rm"               -> Just "🛸 Dalek Ring Modulator: Robotic speech formant & inharmonic metallic bell clangs playing"
+  ":clv"              -> Just "🎛️ Funky Clavinet Wah: Envelope-follower resonant auto-wah funk groove playing"
+  ":fcw"              -> Just "🎛️ Funky Clavinet Wah: Envelope-follower resonant auto-wah funk groove playing"
+  ":mod"              -> Just "🎛️ Buchla Modular Drone: West Coast FM bongo plucks & generative vactrol texture playing"
+  ":bch"              -> Just "🎛️ Buchla Modular Drone: West Coast FM bongo plucks & generative vactrol texture playing"
+  ":md"               -> Just "🎛️ Buchla Modular Drone: West Coast FM bongo plucks & generative vactrol texture playing"
+  ":tsb"              -> Just "🧘 Tibetan Singing Bowl: Bronze acoustic bell overtones & meditative rim friction playing"
+  ":sb"               -> Just "🧘 Tibetan Singing Bowl: Bronze acoustic bell overtones & meditative rim friction playing"
+  ":bwl"              -> Just "🧘 Tibetan Singing Bowl: Bronze acoustic bell overtones & meditative rim friction playing"
+  ":gam"              -> Just "🏮 Indonesian Gamelan Ensemble: Bronze metallophone kotekan & ombak beating playing"
+  ":pel"              -> Just "🏮 Indonesian Gamelan Ensemble: Bronze metallophone kotekan & ombak beating playing"
+  ":sln"              -> Just "🏮 Indonesian Gamelan Ensemble: Bronze metallophone kotekan & ombak beating playing"
+  ":gp"               -> Just "🏮 Indonesian Gamelan Ensemble: Bronze metallophone kotekan & ombak beating playing"
+  ":gs"               -> Just "🏮 Indonesian Gamelan Ensemble: Bronze metallophone kotekan & ombak beating playing"
   ":addfave"          -> Just "⭐ Usage: :addfave <expression_or_prompt>"
+  ":addfav"           -> Just "⭐ Usage: :addfave <expression_or_prompt>"
+  "addfave"           -> Just "⭐ Usage: :addfave <expression_or_prompt>"
+  "addfav"            -> Just "⭐ Usage: :addfave <expression_or_prompt>"
   ":delfave"          -> Just "🗑️ Usage: :delfave <expression_or_prompt>"
+  ":delfav"           -> Just "🗑️ Usage: :delfave <expression_or_prompt>"
+  "delfave"           -> Just "🗑️ Usage: :delfave <expression_or_prompt>"
+  "delfav"            -> Just "🗑️ Usage: :delfave <expression_or_prompt>"
   ":favorites"        -> Just "⭐ Favorites: (View and manage in the A/V Studio or Special Prompts Directory)"
   ":favs"             -> Just "⭐ Favorites: (View and manage in the A/V Studio or Special Prompts Directory)"
   ":faves"            -> Just "⭐ Favorites: (View and manage in the A/V Studio or Special Prompts Directory)"
+  "favorites"         -> Just "⭐ Favorites: (View and manage in the A/V Studio or Special Prompts Directory)"
+  "favs"              -> Just "⭐ Favorites: (View and manage in the A/V Studio or Special Prompts Directory)"
+  "faves"             -> Just "⭐ Favorites: (View and manage in the A/V Studio or Special Prompts Directory)"
+  ":audio"            -> Just "🎵 Audio track loader: load an audio file (.wav, .mp3) as a dedicated track"
+  ":audiotrack"       -> Just "🎵 Audio track loader: load an audio file (.wav, .mp3) as a dedicated track"
+  ":loadwav"          -> Just "🎵 Audio track loader: load an audio file (.wav, .mp3) as a dedicated track"
   _                   -> Nothing
+
+splitFaveItems :: String -> [String]
+splitFaveItems raw =
+  let trimmed = dropWhile isSpace (reverse (dropWhile isSpace (reverse raw)))
+  in if null trimmed
+       then []
+     else if ',' `elem` trimmed
+       then filter (not . null) $ map trimOne (splitOn "," trimmed)
+       else groupWords (words trimmed)
+  where
+    trimOne s =
+      let t = dropWhile isSpace (reverse (dropWhile isSpace (reverse s)))
+      in stripCmdPrefix t
+
+    stripCmdPrefix s =
+      let lower = map toLower s
+      in if isPrefixOf ":addfave " lower || isPrefixOf ":addfav " lower || isPrefixOf "addfave " lower || isPrefixOf "addfav " lower
+           then dropWhile isSpace (dropWhile (not . isSpace) s)
+         else if isPrefixOf ":delfave " lower || isPrefixOf ":delfav " lower || isPrefixOf "delfave " lower || isPrefixOf "delfav " lower
+           then dropWhile isSpace (dropWhile (not . isSpace) s)
+         else s
+
+    groupWords [] = []
+    groupWords (w1:w2:rest)
+      | isKnownPrompt w1 && not (null w2) && all isDigit w2 && (let n = (read w2 :: Int) in n >= 1 && n <= 100)
+      = (stripCmdPrefix w1 ++ " " ++ w2) : groupWords rest
+    groupWords (w:rest) = stripCmdPrefix w : groupWords rest
+
+    isKnownPrompt p =
+      let clean = map toLower (if not (null p) && head p == ':' then drop 1 p else p)
+      in clean `elem` [ "albini", "steve_albini", "bigblack", "shellac", "kerosene", "ker", "passing", "pass", "passing_complexion", "badpenny", "bad_penny"
+                      , "heroes", "bowie", "eno", "fripp", "berlin", "tdream", "tangerine_dream", "phaedra", "rubycon", "frankie", "froese", "mellotron"
+                      , "ondesmartenot", "om", "ondes", "messiaen", "waterphone", "wp", "waters"
+                      , "lee_perry", "lp", "black_ark", "king_tubby", "dub"
+                      , "silver_apples", "sa", "oscillations", "simeon"
+                      , "shortwave", "sw", "numbers_station", "conet", "lincolnshire"
+                      , "drwho", "dw", "delia", "radiophonic", "bbc"
+                      , "tee", "kw", "kraftwerk", "transeurope", "autobahn", "ab"
+                      , "halleluwah", "hallewah", "can", "tago_mago", "vitamin_c", "hal"
+                      , "neu", "hallogallo", "motorik", "kraut"
+                      , "techno", "mary", "monks", "gyuto", "thunder", "lightning", "rain", "wind", "whale", "metal", "anvil", "zappa", "marimba"
+                      , "isorhythm", "iso", "neubauten", "coil", "walkingbass", "djent", "ipanema", "moroder", "cabaret_voltaire", "cv", "nag", "no_escape", "slugging"
+                      , "texas", "chainsaw", "chainsaw_rev", "chainsaw_idle", "chainsaw_cut", "saw", "very_friendly", "throbbing_gristle", "tg", "chug", "industrial_chug"
+                      , "flute", "whistle", "medieval", "brushes", "kickdrum", "seagulls", "duck", "splash", "fireworks", "crying"
+                      ]
+
+formatAddFaveResult :: [String] -> String
+formatAddFaveResult [] = "⭐ Usage: :addfave <expression_or_prompt>"
+formatAddFaveResult [x] = "⭐ Added '" ++ x ++ "' to favorites"
+formatAddFaveResult xs = "⭐ Added " ++ show (length xs) ++ " items to favorites: " ++ intercalate ", " xs
+
+formatDelFaveResult :: [String] -> String
+formatDelFaveResult [] = "🗑️ Usage: :delfave <expression_or_prompt>"
+formatDelFaveResult [x] = "🗑️ Removed '" ++ x ++ "' from favorites"
+formatDelFaveResult xs = "🗑️ Removed " ++ show (length xs) ++ " items from favorites: " ++ intercalate ", " xs
 
 setCommaModeCmd :: CommaMode -> Eval String
 setCommaModeCmd cm = do

@@ -245,6 +245,8 @@ canonicalHOFactorization ub val = case val of
   VArNo xs arrType -> case () of
     _ | hasConsecutiveZeros xs -> Left "Two consecutive zeros in an array notation expression are undefined."
       | null xs -> Right c1
+      | length xs >= 2, xs !! 1 == i1 ->
+          canonicalHOFactorization ub (head xs)
       | not (null xs), last xs == i1 ->
           let xs' = reverse $ dropWhile (== i1) (reverse xs)
           in case xs' of
@@ -254,11 +256,11 @@ canonicalHOFactorization ub val = case val of
       | length xs == 1 -> canonicalHOFactorization ub (head xs)
       | isZero (head xs) -> Right c0
       | isZero (last xs) -> Right c1
-      | head xs == i1 ->
-          case tail xs of
-            [v] -> canonicalHOFactorization ub v
-            vs  -> canonicalHOFactorization ub (VArNo vs arrType)
+      | not (any isSeparatorVal xs), head xs == i1 ->
+          Right c1
       | xs == [i2, i2] -> canonicalHOFactorization ub (VInt 4)
+      | Just n <- evalSmallBirdArray ub xs ->
+          canonicalHOFactorization ub (VInt n)
       | otherwise -> Right [(VArNo xs arrType, VInt 1)]
 
   VLegn isOp lvl cnt -> Right [(VLegn isOp lvl cnt, VInt 1)]
@@ -527,6 +529,69 @@ canonicalHOFactorization ub val = case val of
 
   _ ->
     Right [(val, VInt 1)]
+
+evalSmallBirdArray :: Int -> [Value] -> Maybe Integer
+evalSmallBirdArray ub xs = case xs of
+  [VInt a, VInt b]
+    | a > 0, b >= 0 ->
+        evalSafeExp ub a b
+
+  [VInt a, VInt b, VInt c]
+    | a > 0, b > 0, c > 0 ->
+        evalHyperOpArray ub a b c
+
+  [VInt a, VInt b, VSep [VInt 1], VInt 2]
+    | a > 0, b > 0 ->
+        evalHyperOpArray ub a b 2
+
+  [VInt 2, VInt 2, VSep _, VInt 2] ->
+      Just 4
+
+  [VInt 2, VInt 2, VHyperSep _ _, VInt 2] ->
+      Just 4
+
+  [VInt 2, VInt 2, VAngleSep _, VInt 2] ->
+      Just 4
+
+  (VInt a : VInt 1 : _) | a > 0 ->
+      Just a
+
+  _ -> Nothing
+
+evalSafeExp :: Int -> Integer -> Integer -> Maybe Integer
+evalSafeExp _ _ 0 = Just 1
+evalSafeExp _ 1 _ = Just 1
+evalSafeExp _ a 1 = Just a
+evalSafeExp ub a b
+  | b < 0     = Nothing
+  | b > 100   = Nothing
+  | fromIntegral b * log (fromIntegral a :: Double) > log (fromIntegral ubLim * 10 :: Double) = Nothing
+  | otherwise =
+      let res = a ^ b
+      in if res <= ubLim then Just res else Nothing
+  where ubLim = 10 ^ (min 14 (max 6 ub))
+
+evalHyperOpArray :: Int -> Integer -> Integer -> Integer -> Maybe Integer
+evalHyperOpArray ub a b 1 = evalSafeExp ub a b
+evalHyperOpArray _ a 1 _  = Just a
+evalHyperOpArray ub a b 2 =
+  case b of
+    2 -> evalSafeExp ub a a
+    3 -> do
+      tower2 <- evalSafeExp ub a a
+      evalSafeExp ub a tower2
+    4 | a == 2 ->
+      let ubLim = 10 ^ (min 14 (max 6 ub))
+      in if 65536 <= ubLim then Just 65536 else Nothing
+    _ -> Nothing
+evalHyperOpArray ub a b 3 =
+  case b of
+    2 -> evalHyperOpArray ub a a 2
+    _ -> Nothing
+evalHyperOpArray ub 2 2 _ =
+  let ubLim = 10 ^ (min 14 (max 6 ub))
+  in if 4 <= ubLim then Just 4 else Nothing
+evalHyperOpArray _ _ _ _ = Nothing
 
 endMatch :: [Value] -> [Value] -> Bool
 endMatch xs ts = if length xs < length ts
@@ -1069,12 +1134,21 @@ computeCompareValues v1 v2 = do
         ord <- computeCompareValues (VSig vB) other
         pure (case ord of GT -> LT; LT -> GT; EQ -> EQ)
 
-      (VArNo xs1 BEAF, VArNo xs2 BEAF)     -> compareBEAFArrays xs1 xs2
-      (VArNo xs1 Graham, VArNo xs2 Graham) -> compareGrahamArrays xs1 xs2
-      (VArNo _ BEAF, VArNo _ Graham)       -> pure GT
-      (VArNo _ Graham, VArNo _ BEAF)       -> pure LT
+      (VArNo xs1 t1, VArNo xs2 t2)
+        | (t1 == BEAF || t1 == BAN) && (t2 == BEAF || t2 == BAN) -> compareBEAFArrays xs1 xs2
+        | t1 == Graham && t2 == Graham                           -> compareGrahamArrays xs1 xs2
+        | t1 == Graham                                           -> pure LT
+        | t2 == Graham                                           -> pure GT
       (VArNo _ _, _)                       -> pure GT
       (_, VArNo _ _)                       -> pure LT
+
+      _ | isSeparatorVal v1 && isSeparatorVal v2 -> compareSeparators v1 v2
+      (VHyperSep _ _, _)                   -> pure GT
+      (_, VHyperSep _ _)                   -> pure LT
+      (VAngleSep _, _)                     -> pure GT
+      (_, VAngleSep _)                     -> pure LT
+      (VSep _, _)                          -> pure GT
+      (_, VSep _)                          -> pure LT
 
       (VLegn op1 l1 cnt1, VLegn op2 l2 cnt2) -> pure (compare op1 op2 <> compare l1 l2 <> compare cnt1 cnt2)
       (VLegn _ _ _, _)                     -> pure GT
@@ -1145,10 +1219,94 @@ computeHyperOpBase 5 b1 b2 = VHO [b1, b2] hoPent
 computeHyperOpBase _ b1 _  = b1
 
 compareBEAFArrays :: [Value] -> [Value] -> Eval Ordering
-compareBEAFArrays xs ys =
-  case compare (length xs) (length ys) of
-    EQ  -> compareListRightToLeft (reverse xs) (reverse ys)
-    ord -> pure ord
+compareBEAFArrays xs ys = do
+  let sepsX = [v | v <- xs, isSeparatorVal v]
+      sepsY = [v | v <- ys, isSeparatorVal v]
+  case (sepsX, sepsY) of
+    ([], []) ->
+      case compare (length xs) (length ys) of
+        EQ  -> compareListRightToLeft (reverse xs) (reverse ys)
+        ord -> pure ord
+    ([], _:_) -> pure LT
+    (_:_, []) -> pure GT
+    _ -> do
+      maxSepX <- findMaxSeparator sepsX
+      maxSepY <- findMaxSeparator sepsY
+      cSep <- compareSeparators maxSepX maxSepY
+      case cSep of
+        EQ  -> case compare (length xs) (length ys) of
+                 EQ  -> compareListRightToLeft (reverse xs) (reverse ys)
+                 ord -> pure ord
+        ord -> pure ord
+
+isSeparatorVal :: Value -> Bool
+isSeparatorVal (VSep _)          = True
+isSeparatorVal (VLegn False _ _) = True
+isSeparatorVal (VHyperSep _ _)   = True
+isSeparatorVal (VAngleSep _)     = True
+isSeparatorVal _                 = False
+
+findMaxSeparator :: [Value] -> Eval Value
+findMaxSeparator []     = error "findMaxSeparator: empty list"
+findMaxSeparator [s]    = pure s
+findMaxSeparator (s:ss) = do
+  maxRest <- findMaxSeparator ss
+  ord <- compareSeparators s maxRest
+  pure $ if ord == GT then s else maxRest
+
+compareSeparators :: Value -> Value -> Eval Ordering
+compareSeparators s1 s2
+  | s1 == s2  = pure EQ
+  | otherwise = case (s1, s2) of
+      -- 0. Hyperseparators and Angle-bracketed separators dominate standard nested arrays and flat separators
+      (VHyperSep c1 n1, VHyperSep c2 n2) ->
+        if c1 == c2 then pure (compare n1 n2)
+        else if c1 == '\\' && c2 == '/' then pure LT
+        else pure GT
+      (VHyperSep _ _, VAngleSep _)   -> pure LT
+      (VAngleSep _, VHyperSep _ _)   -> pure GT
+      (VAngleSep lvls1, VAngleSep lvls2) ->
+        compareListRightToLeft (reverse lvls1) (reverse lvls2)
+      (VHyperSep _ _, _)             -> pure GT
+      (_, VHyperSep _ _)             -> pure LT
+      (VAngleSep _, _)             -> pure GT
+      (_, VAngleSep _)             -> pure LT
+
+      -- 1. Nested array separator [A] vs Nested array separator [B]
+      (VSep [VArNo inner1 BAN], VSep [VArNo inner2 BAN]) ->
+        compareBEAFArrays inner1 inner2
+
+      -- 2. Nested array separator [A] dominates ANY flat dimensional separator or BEAF Legn
+      (VSep [VArNo _ BAN], _) -> pure GT
+      (_, VSep [VArNo _ BAN]) -> pure LT
+
+      -- 3. BEAF Nested trimensional separator ((100) 1) dominates flat dimensional separators
+      (VSep lvls1, VSep lvls2)
+        | any isSeparatorVal lvls1, not (any isSeparatorVal lvls2) -> pure GT
+        | not (any isSeparatorVal lvls1), any isSeparatorVal lvls2 -> pure LT
+        | any isSeparatorVal lvls1, any isSeparatorVal lvls2       ->
+            compareListRightToLeft (reverse lvls1) (reverse lvls2)
+
+      -- 4. Flat Bird separators vs flat Bird separators (s1, ...) vs (t1, ...)
+      (VSep lvls1, VSep lvls2) ->
+        case compare (length lvls1) (length lvls2) of
+          EQ  -> compareListRightToLeft (reverse lvls1) (reverse lvls2)
+          ord -> pure ord
+
+      -- 5. BEAF Legn separator vs VSep
+      (VLegn False l1 c1, VSep [VInt l2]) ->
+        pure (compare l1 (VInt l2) <> compare c1 (VInt 1))
+      (VSep [VInt l1], VLegn False l2 c2) ->
+        pure (compare (VInt l1) l2 <> compare (VInt 1) c2)
+      (VLegn False _ _, VSep _) ->
+        pure LT
+      (VSep _, VLegn False _ _) ->
+        pure GT
+
+      (VLegn False l1 c1, VLegn False l2 c2) ->
+        pure (compare l1 l2 <> compare c1 c2)
+
+      _ -> pure (compare s1 s2)
 
 compareGrahamArrays :: [Value] -> [Value] -> Eval Ordering
 compareGrahamArrays xs ys = case (xs, ys) of

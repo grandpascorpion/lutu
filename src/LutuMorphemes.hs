@@ -14,7 +14,7 @@ import LutuDefines ( ArrayNotationType(..), NumericCombineMode(..), Result, Valu
                    )
 
 import LutuState ( Eval, EvalState(..), EvalFrame(..)
-                 , concludeSubexpression, evalPendingExpr, evalMultiFrame
+                 , concludeSubexpression, concludeSeparatorSubexpression, concludeAngleSeparatorSubexpression, concludeAlternatingSubexpression, evalPendingExpr, evalMultiFrame
                  , consecTruncations, consecConsonants {- , isValidTruncCommaSuccessor -}
                  , debugState, debug
                  , didLastMorphemeEndInVowel, getActualLastMorpheme, getCurrMorpheme, setAdjCurrMorpheme, postMorphemeFunctionProcessing
@@ -22,7 +22,7 @@ import LutuState ( Eval, EvalState(..), EvalFrame(..)
                  , get, getEnv, getFrameStack
                  , incrementTokenIndex
                  , loadDefaultIdentifier, loadIdentifier, setDefaultIdentifier, setInternalIdentifier, setDefaultIdentifier, loadNonSimpleValue, loadNthNonSimpleValue
-                 , setNumericBaseToDefault, addRangeValue, addFixedLengthRangeValue, evalMoreRepetition, evalSeparator, evalByrdParamSeparator, evalArrayParens
+                 , setNumericBaseToDefault, addRangeValue, addFixedLengthRangeValue, evalMoreRepetition, evalSeparator, evalHyperSeparator, evalAlternatingHyperSeparator, evalByrdParamHyperSeparator, evalAlternatingParamHyperSeparator, evalByrdParamSeparator, evalArrayParens
                  , initiateSubExpr
                  , modifyEnv
                  , setDigitCombineMode, setExplicitlyCombined, resetWithNewTokens, setTokenShape, finalSimplifyAndVerify, evalApplyHO, evalSpecificApplyHO, evalApplyHOImpl
@@ -57,14 +57,15 @@ tokenize = impl False '0'
           then [[c1,c2,c3]] ++ impl (isVowel c3) c1 rest
           else [[c1,c2]] ++ impl (isVowel c2) c1 (c3:rest)
 
+
     -- CVVVV (specifically for 5-letter xy and hy morphemes: xyauy, hyuai, etc.)
     impl _ _ (c1:c2:c3:c4:c5:rest)
-      | (toLower c1 == 'x' || toLower c1 == 'h') && toLower c2 == 'y' && isVowel c3 && isVowel c4 && isVowel c5 =
+      | (toLower c1 == 'x' || toLower c1 == 'h') && c2 == 'y' && isVowel c3 && isVowel c4 && isVowel c5 =
         [ [c1,c2,c3,c4,c5] ] ++ impl (isVowel c5) c1 rest
 
     -- CVVV (specifically for legion / dimensional separator / xy / hy 4-letter morphemes: ly*, dy*, xy*, hy*)
     impl _ _ (c1:c2:c3:c4:rest)
-      | (toLower c1 == 'l' || toLower c1 == 'd' || toLower c1 == 'x' || toLower c1 == 'h') && toLower c2 == 'y' && isVowel c3 && isVowel c4 =
+      | (toLower c1 == 'l' || toLower c1 == 'd' || toLower c1 == 'x' || toLower c1 == 'h') && c2 == 'y' && isVowel c3 && isVowel c4 =
         [ [c1,c2,c3,c4] ] ++ impl (isVowel c4) c1 rest
 
     -- CVV
@@ -303,6 +304,9 @@ morphemeTable = M.fromList $
   , ("hE", MorphemeDef arSpecAppHO   (evalSpecificApplyHO hoLog))
   , ("hU", MorphemeDef arSpecAppHO   (evalSpecificApplyHO hoRoot))
   , ("hO", MorphemeDef arZero        concludeSubexpression)
+  , ("hY", MorphemeDef arZero        concludeSeparatorSubexpression)
+  , ("gY", MorphemeDef arZero        concludeAngleSeparatorSubexpression)
+  , ("vY", MorphemeDef arZero        concludeAlternatingSubexpression)
   , ("je", MorphemeDef arFixedRange  (addFixedLengthRangeValue False True))
   , ("jE", MorphemeDef arFixedRange  (addFixedLengthRangeValue False False))
   , ("jo", MorphemeDef arRange       (addRangeValue False))
@@ -440,20 +444,30 @@ evalBEAFArray :: [Value] -> Eval ()
 evalBEAFArray rawArgs = do
   let isDimSep (VLegn False _ _) = True
       isDimSep (VSep _)          = True
+      isDimSep (VHyperSep _ _)   = True
+      isDimSep (VAngleSep _)     = True
       isDimSep _                 = False
       isLegnSep (VLegn False _ _) = True
       isLegnSep _                 = False
-      isLegnVal (VLegn {})       = True
-      isLegnVal (VSep {})        = True
-      isLegnVal _                = False
+      isBirdSep (VHyperSep _ _)   = True
+      isBirdSep (VAngleSep _)     = True
+      isBirdSep (VSep lvls)       = not (any isDimSep lvls)
+      isBirdSep _                 = False
+      isLegnVal (VLegn {})        = True
+      isLegnVal (VSep {})         = True
+      isLegnVal (VHyperSep {})    = True
+      isLegnVal (VAngleSep {})    = True
+      isLegnVal _                 = False
+      hasConsecBirdSeps (v1:v2:rest) = (isBirdSep v1 && isBirdSep v2) || hasConsecBirdSeps (v2:rest)
+      hasConsecBirdSeps _            = False
 
   isLast <- atFinalToken
-  when (isLast && any isLegnSep rawArgs) $
-    tLE "The trailing 'by' is redundant; the Bowers array was already inferred from the dimensional separator."
+  when (isLast && any isDimSep rawArgs) $
+    tLE "The trailing 'by' is redundant; the array was already inferred from the dimensional separator."
 
   case reverse rawArgs of
-    (VInt 2 : sep : _) | isLegnSep sep ->
-      tLE "Specifying '2' ('da') after a dimensional separator at the end of a Bowers array is suboptimal and should be omitted."
+    (VInt 2 : sep : _) | isDimSep sep ->
+      tLE "Specifying '2' ('da') after a dimensional separator at the end of a Bowers or Bird array is suboptimal and should be omitted."
     _ -> pure ()
 
   let args = case rawArgs of
@@ -467,15 +481,18 @@ evalBEAFArray rawArgs = do
     _ -> do
       let sepIndices = [idx | (idx, v) <- zip [0..] args, isLegnVal v]
       when (any (< 2) sepIndices) $
-        tLE "In Bowers Array Notation, a dimensional separator must occur at position 3 or more."
+        tLE "In Bowers / Bird Array Notation, a dimensional separator must occur at position 3 or more."
+      when (hasConsecBirdSeps args) $
+        tLE "In Bird's Array Notation, consecutive dimensional separators without an intervening entry are not allowed."
       when (any (\v -> isInteger v && getIntegerValue v <= 0) args) $
-        tLE "In BEAF Array Notation, all terms must be > 0."
+        tLE "In BEAF / Bird Array Notation, all terms must be > 0."
       when (last args == i1) $
-        tLE "In BEAF Array Notation, trailing 1s are suboptimal and should be omitted."
+        tLE "In BEAF / Bird Array Notation, trailing 1s are suboptimal and should be omitted."
       case args of
         (b:_) | b == i1 -> pushVal $ VInt 1
         (b:e:_) | b == i2, e == i2, length args == 4, not (any isLegnVal args) -> pushVal $ VInt 4
-        _ -> pushVal $ VArNo args BEAF
+        _ -> let arrType = if any isBirdSep args then BAN else BEAF
+             in pushVal $ VArNo args arrType
   where
     pushVal val = modifyEnv $ \fr -> fr { workingSeq = workingSeq fr ++ [val], workingSeqCount = workingSeqCount fr + 1 }
 
@@ -607,20 +624,96 @@ applyLegionOp isOp lvl cnt = do
 --------------------------------------------------------------------------------
 buildByrdSeparatorMorphemes :: [(String, MorphemeDef)]
 buildByrdSeparatorMorphemes =
-  let vowels = legionLevelVowels
+  let vowels     = legionLevelVowels
+      vowelsGte2 = filter (\(_, l) -> l >= 2) legionLevelVowels
   in
   -- 1) hy: (1)
   [ ("hy", MorphemeDef arZero (evalSeparator [VInt 1]))
-  -- 2) hy<v>: (lvl)
-  ] ++ [ ("hy" ++ [v], MorphemeDef arZero (evalSeparator [VInt lvl])) | (v, lvl) <- vowels ]
-  -- 3) hy<v1><v2>: (lvl1, lvl2)
-  ++ [ ("hy" ++ [v1, v2], MorphemeDef arZero (evalSeparator [VInt l1, VInt l2]))
-     | (v1, l1) <- vowels, (v2, l2) <- vowels ]
-  -- 4) hy<v1><v2><v3>: (lvl1, lvl2, lvl3)
-  ++ [ ("hy" ++ [v1, v2, v3], MorphemeDef arZero (evalSeparator [VInt l1, VInt l2, VInt l3]))
-     | (v1, l1) <- vowels, (v2, l2) <- vowels, (v3, l3) <- vowels ]
-  -- 5) hyY: parametric separator (arity >= 3 with last one in parens)
-  ++ [ ("hyY", MorphemeDef arZero evalByrdParamSeparator) ]
+  -- 2) hye: suboptimal vs hy
+  , ("hye", MorphemeDef arZero (\_ -> tLE "Suboptimal: use 'hy' instead of 'hye'."))
+  -- 3) hy<v>: (lvl) for lvl >= 2
+  ] ++ [ ("hy" ++ [v], MorphemeDef arZero (evalSeparator [VInt lvl])) | (v, lvl) <- vowelsGte2 ]
+  -- 4) hy<v1><v2>: (lvl1, lvl2)
+  ++ concat
+     [ if v2 == 'e'
+       then let opt = if v1 == 'e' then "hy" else "hy" ++ [v1]
+            in [ ("hy" ++ [v1, 'e'], MorphemeDef arZero (\_ -> tLE ("Suboptimal: trailing 1 in Bird separator is redundant; use '" ++ opt ++ "' instead of 'hy" ++ [v1, 'e'] ++ "'."))) ]
+       else if v1 == v2
+       then [ ("hy" ++ [v1, v2], MorphemeDef arZero (\_ -> tLE ("Suboptimal: use 'hy" ++ [v1, 'y'] ++ "' instead of duplicating the vowel sound.")))
+            , ("hy" ++ [v1, 'y'], MorphemeDef arZero (evalSeparator [VInt l1, VInt l1]))
+            ]
+       else [ ("hy" ++ [v1, v2], MorphemeDef arZero (evalSeparator [VInt l1, VInt l2])) ]
+     | (v1, l1) <- vowels
+     , (v2, l2) <- vowels
+     ]
+  -- 5) hy<v1><v2><v3>: (lvl1, lvl2, lvl3)
+  ++ concat
+     [ if v3 == 'e'
+       then let opt = if v2 == 'e'
+                      then (if v1 == 'e' then "hy" else "hy" ++ [v1])
+                      else (if v1 == v2 then "hy" ++ [v1, 'y'] else "hy" ++ [v1, v2])
+            in [ ("hy" ++ [v1, v2, 'e'], MorphemeDef arZero (\_ -> tLE ("Suboptimal: trailing 1 in Bird separator is redundant; use '" ++ opt ++ "' instead of 'hy" ++ [v1, v2, 'e'] ++ "'."))) ]
+       else if v1 == v2 && v2 == v3
+       then [ ("hy" ++ [v1, v2, v3], MorphemeDef arZero (\_ -> tLE ("Suboptimal: use 'hy" ++ [v1, 'y', v3] ++ "' instead of duplicating the vowel sound.")))
+            , ("hy" ++ [v1, 'y', 'y'], MorphemeDef arZero (\_ -> tLE ("Suboptimal: use 'hy" ++ [v1, 'y', v3] ++ "' instead of consecutive 'y' vowels.")))
+            , ("hy" ++ [v1, 'y', v3], MorphemeDef arZero (evalSeparator [VInt l1, VInt l1, VInt l1]))
+            ]
+       else if v1 == v2
+       then [ ("hy" ++ [v1, v2, v3], MorphemeDef arZero (\_ -> tLE ("Suboptimal: use 'hy" ++ [v1, 'y', v3] ++ "' instead of duplicating the vowel sound.")))
+            , ("hy" ++ [v1, 'y', v3], MorphemeDef arZero (evalSeparator [VInt l1, VInt l1, VInt l3]))
+            ]
+       else if v2 == v3
+       then [ ("hy" ++ [v1, v2, v3], MorphemeDef arZero (\_ -> tLE ("Suboptimal: use 'hy" ++ [v1, v2, 'y'] ++ "' instead of duplicating the vowel sound.")))
+            , ("hy" ++ [v1, v2, 'y'], MorphemeDef arZero (evalSeparator [VInt l1, VInt l2, VInt l2]))
+            ]
+       else [ ("hy" ++ [v1, v2, v3], MorphemeDef arZero (evalSeparator [VInt l1, VInt l2, VInt l3])) ]
+     | (v1, l1) <- vowels
+     , (v2, l2) <- vowels
+     , (v3, l3) <- vowelsGte2
+     ]
+  -- Trailing 'e' with v1 == v2 in 3-vowel form (e.g. hyuye -> hyu)
+  ++ [ ("hy" ++ [v1, 'y', 'e'], MorphemeDef arZero (\_ ->
+         let opt = if v1 == 'e' then "hy" else "hy" ++ [v1]
+         in tLE ("Suboptimal: trailing 1 in Bird separator is redundant; use '" ++ opt ++ "' instead of 'hy" ++ [v1, 'y', 'e'] ++ "'.")))
+     | (v1, _) <- vowels
+     ]
+  ++ [ ("hy" ++ [v1, v2, 'e'], MorphemeDef arZero (\_ ->
+         let opt = if v2 == 'e'
+                   then (if v1 == 'e' then "hy" else "hy" ++ [v1])
+                   else (if v1 == v2 then "hy" ++ [v1, 'y'] else "hy" ++ [v1, v2])
+         in tLE ("Suboptimal: trailing 1 in Bird separator is redundant; use '" ++ opt ++ "' instead of 'hy" ++ [v1, v2, 'e'] ++ "'.")))
+     | (v1, _) <- vowels
+     , (v2, _) <- vowels
+     ]
+  -- 6) hyY: single parametric separator (multi-parameter and nested separators use subexpressions terminated with hY)
+  ++ [ ("hyY", MorphemeDef arZero (evalByrdParamSeparator 1))
+     , ("hyYe", MorphemeDef arZero (\_ -> tLE "Suboptimal: use 'hyY' instead of 'hyYe'."))
+     ]
+  ++ [ ("hyY" ++ [v], MorphemeDef arZero (\_ -> tLE "Suboptimal: multi-parameter separators should use subexpressions terminated with 'hY' (e.g. 'bo...hY' or 'C...hY')."))
+     | (v, _) <- filter (\(_, c) -> c >= 2) legionLevelVowels
+     ]
+  -- 7) Chris Bird Hyperseparators:
+  -- 7a) Backslash (\, \\, ...) using gY base: gYe = \, gYu = \\, gYa = \\\, ...
+  ++ [ ("gY" ++ [v], MorphemeDef arZero (evalHyperSeparator '\\' cnt))
+     | (v, cnt) <- legionLevelVowels
+     ]
+  -- 7b) Forward slash (/, //, ...) using hY base: hYe = /, hYu = //, hYa = ///, ...
+  ++ [ ("hY" ++ [v], MorphemeDef arZero (evalHyperSeparator '/' cnt))
+     | (v, cnt) <- legionLevelVowels
+     ]
+  -- 7c) Alternating consonant vY* for hyperseparators (after 'g' or 'h'):
+  ++ [ ("vY" ++ [v], MorphemeDef arZero (evalAlternatingHyperSeparator cnt))
+     | (v, cnt) <- legionLevelVowels
+     ]
+  -- 7d) Parametric hyperseparators for arbitrary count > 10:
+  -- Base CVV forms: gYy (\), hYy (/), and alternating vYy
+  ++ [ ("gYy", MorphemeDef arZero (evalByrdParamHyperSeparator '\\'))
+     , ("hYy", MorphemeDef arZero (evalByrdParamHyperSeparator '/'))
+     , ("vYy", MorphemeDef arZero evalAlternatingParamHyperSeparator)
+     , ("gYY", MorphemeDef arZero (\_ -> tLE "Suboptimal: consecutive vowels are disallowed; use 'gYy' instead of 'gYY'."))
+     , ("hYY", MorphemeDef arZero (\_ -> tLE "Suboptimal: consecutive vowels are disallowed; use 'hYy' instead of 'hYY'."))
+     , ("vYY", MorphemeDef arZero (\_ -> tLE "Suboptimal: consecutive vowels are disallowed; use 'vYy' instead of 'vYY'."))
+     ]
 
 buildXyMorphemes :: [(String, MorphemeDef)]
 buildXyMorphemes =
@@ -827,7 +920,7 @@ getMorphemeMeta m = case decodeSimpleValue m of
   Nothing -> case M.lookup m morphemeTable of
     Just _ ->
       let cat = if take 2 m == "xy" || m == "x" || m == "po" then "x"
-                else if elem (take 2 m) ["ly", "dy", "ny", "ry", "by", "jy", "hy"] then "legion"
+                else if elem (take 2 m) ["ly", "dy", "ny", "ry", "by", "jy", "hy"] || m == "hY" || m == "vY" then "legion"
                 else if elem m ["ga", "gO", "to", "te", "ha", "ra", "re", "ro", "ru", "rO", "ce", "ci", "fO", "sO", "zO"] then "var"
                 else "op"
           desc = case m of
@@ -850,6 +943,8 @@ getMorphemeMeta m = case decodeSimpleValue m of
             "hi" -> "Bowers / BAN Dimensional Separator (4) (number of arguments: 0)"
             "ho" -> "Bowers / BAN Dimensional Separator (n) (number of arguments: 1)"
             "hy" -> "Bowers / BAN Array Marker / Parens (number of arguments: 0)"
+            "hY" -> "Conclude Subexpression as Bird Separator (number of arguments: 0)"
+            "vY" -> "Conclude Subexpression as Bird Separator (alternating v) (number of arguments: 0)"
             "ra" -> "Reference 1st Earlier Figure (number of arguments: 0)"
             "re" -> "Reference 3rd Earlier Figure (number of arguments: 0)"
             "ro" -> "Reference Nth Figure (number of arguments: 1)"
