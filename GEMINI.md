@@ -14,6 +14,7 @@ This document is the authoritative specification for the **Lutu** programming la
 6. **Population Completion Restraint**: Do not state that all terms for $n \le 1\text{M}$ have been populated or 100% completed in responses unless explicitly requested by the user.
 7. **Proactive Automated Testing**: Be proactive with testing and ensure everything works retroactively. Any code change must be verified via automated tests before presenting it to the user.
 8. **HTML Structural & Tag Balance Verification**: Before announcing that any layout change has been completed successfully, verify the structural validity and tag balance of the HTML.
+9. **Post-Test Audio Artifact Cleanup**: Always kill and clean up any audio processes, test runners, headless browsers, or audio contexts (e.g. terminating headless Chrome via `pkill -f "Google Chrome.*--headless"`, terminating test scripts, and purging/closing AudioContexts) immediately after testing the Lutu site and before announcing any fix or upgrade as complete, guaranteeing that no phantom audio or orphaned background processes linger on the host system.
 
 ---
 
@@ -313,6 +314,25 @@ All special prompt synthesizers support **100 deterministic seed variations (`1.
       - **Seeds 76–100: Shellac — "Prayer to God" / "At Action Park" (1994–2007)**: Minimalist math-rock / noise-rock dynamic tension, Travis Bean TB1000S direct into Intersound IVP preamp, extreme dynamic range (whisper to concussive blast), Todd Trainer dry uncompressed room drums.
   - `:reacto` (`startTrackContinuousSoundEngine`): Multi-oscillator continuous drone/arpeggiator engine.
 - **Acoustic / Folk / Percussion / Foley**:
+  - **Custom Isorhythm Engine (`iso-...`, `isorhythm-...`)**:
+    - Synthesizes 14th-century Ars Nova polymetric isorhythms combining melodic pitch series (**Color**) and rhythmic duration series in 16th notes (**Talea**).
+    - Syntax: `iso-<color>-<talea>[-<instrument>][-<tempo>][-<volumes>]` (instrument, quarter note tempo, and note volumes optional, whitespace-insensitive, tolerant of trailing hyphens).
+    - Color notes: Melodic notes A–G (defaulting to octave 4), sharps `#`, flats `b`, rests `R` / `_` with optional sixteenth duration (e.g. `R4`, defaulting to 1 sixteenth note if omitted), and microtonal pitch adjustments `m<cents>` (minus/lower) and `p<cents>` (plus/higher) (e.g. `A#4m50` = 50 cents flat, `C3p25` = 25 cents sharp, `Am50` = A4 minus 50 cents) with exact frequency $f = f_0 \times 2^{\Delta c / 1200}$.
+    - Talea durations: Single digits (0–9 sixteenth notes) or colon-separated non-negative integers (`4:0:2:8:7:24`), requiring at least one duration $> 0$. A duration of `0` in talea skips that member of the color.
+    - Note volumes: Specified after tempo (or without tempo if colon-delimited or matching color/talea length), scaled into normalized per-step velocities ($0.0 \dots 1.0$) modulating note amplitude. When volumes have a separate length from color and talea, they **must be delimited by colons** (e.g. `iso-C4D4-22-120-80:50:100` or `iso-C4D4-1324-120-80:50:100` or decimals `0.8:0.5:1.0`). Single-digit volume sequences (e.g. `85`) are supported when their length equals the color or talea length.
+    - Disambiguation: Instruments are alphabetic strings; tempos are numeric BPM values; volumes are colon-delimited numbers or digits following tempo.
+    - Tripartite Polymetric Cycle: When volumes are provided, the full cycle length in notes is the least common multiple of all three lengths:
+      $$\text{cycleNotes} = \text{LCM}(N_C, N_T, N_V) = \text{LCM}(\text{LCM}(N_C, N_T), N_V)$$
+      When volumes are omitted, $\text{cycleNotes} = \text{LCM}(N_C, N_T)$. The total cycle duration in sixteenth notes is calculated as the exact sum of step durations over the full $\text{cycleNotes}$ steps:
+      $$\text{cycle16ths} = \sum_{i=0}^{\text{cycleNotes}-1} \text{dur}_i$$
+      where $\text{dur}_i = 0$ if $T_i = 0$, $N$ if $C_i = R\langle N \rangle$, 1 if $C_i = R$, else $T_i$ (indexed modulo the respective series lengths).
+    - Supported Instruments: 10 medieval instruments (`organ`, `lute`, `recorder`, `vielle`, `crumhorn`, `shawm`, `sackbut`, `hurdygurdy`, `dulcimer`, `voice`) plus virtual instruments (`albini`, `fripp`, `mellotron`, `theremin`, `moog`, `ondes`, `chug`, `marimba`). Default: `organ`.
+    - Strict Validation: Malformed commands return explicit syntax/range errors and are never added to the A/V track bank.
+    - DAW Integration & Track Cloning: Created and cloned tracks seamlessly route through the 12 Track FX modules, pitch bend wheel, track faders, and Master Bus. Cloned isorhythm and special prompt tracks preserve `isIsorhythm`, `isorhythmConfig`, `isoDefaultTempo`, `promptSeed`, and `specialPromptSeed`, correctly instantiating continuous sound synthesis engines upon unmuting and responding dynamically to pitch (cents) sliders. The Track FX Inspector modal displays an Isorhythm Architecture banner with complete Color, Talea, Cycle, Instrument, and Note Volumes details.
+    - REPL Input History: Up/Down arrow navigation traverses command history with automatic caret positioning at the end of input, persists across browser sessions in `localStorage`, and is preserved through expression cache purges.
+  - **Audio Recording Settings Default & Muted Track Zero-Leakage Standard**:
+    - **Save Settings Checkbox**: The Record Audio modal includes a default-checked checkbox (`recordSaveSettingsCheck`) that automatically saves project settings (`.json`) alongside the recorded WAV file upon stopping audio capture.
+    - **Zero-Leakage & Dual-Gating Standard**: Muted tracks are guaranteed to emit zero sound. All audio input is dual-gated at both `inputNode` (`gain = 0.0`) and `gainNode` (`gain = 0.0`), auto-volume LFO gain (`autoVolLFOGain`) is forced to 0.0, and continuous sound engines are stopped. Master volume adjustments, Master Sync, pitch-tempo coupling, and adding new tracks in build half mode are strictly prevented from unmuting or leaking sound through muted tracks.
   - `:flute` (`playSynthesizedFlute`), `:whistle` (`playHumanWhistleLayer`), `:medieval` (`playMedievalInstrumentNote`), `:isorhythm` (`playIsorhythmDemo`).
   - `:brushes` (`playJazzBrushStirs`), `:kickdrum` (`playDrummerKickDrum`).
   - `:seagulls` (`playSeagullCalls`), `:duck` (`playDuckQuackVocalizations`), `:splash` (`playWaterSplashAcoustic`), `:fireworks` (`playSynthesizedFireworks`), `:crying` (`playHumanCryingLayer`).
@@ -341,3 +361,14 @@ cabal build exe:lutu-web && ./lutu-web
 2. **Browser Audio Suspended or Unresponsive**:
    - Click anywhere on the page or toggle **Sound: ON** to resume the browser's `AudioContext`.
    - Type `:purge` to clear all tracks and reset the audio graph, or `:reset` to zero all Master and Track FX modules.
+
+### 8.3 Post-Testing Audio Cleanup
+Always ensure no background test processes or headless browser instances are left running:
+```bash
+# Terminate any lingering headless Chrome instances used for audio testing
+pkill -f "Google Chrome.*--headless"
+
+# Terminate any lingering test runners
+pkill -f "test_all_prompts_stress.js"
+pkill -f "test_10_tracks_long_term.js"
+```

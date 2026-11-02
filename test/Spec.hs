@@ -916,3 +916,176 @@ main = hspec $ do
       convertValueToLutuExpr (VArNo [VInt 56, VInt 2, VSep [VArNo [VInt 1, VHyperSep '\\' 1, VInt 2] BAN], VInt 2] BAN) `shouldBe` (Just "mandASagYehY", Nothing)
       convertValueToLutuExpr (VArNo [VInt 56, VInt 2, VSep [VArNo [VInt 1, VHyperSep '/' 1, VInt 2] BAN], VInt 2] BAN) `shouldBe` (Just "mandASahYevY", Nothing)
       convertValueToLutuExpr (VArNo [VInt 56, VInt 9, VAngleSep [VInt 1000000], VInt 2] BAN) `shouldBe` (Just "manbAJugY", Nothing)
+
+  describe "Custom Isorhythm Extension (Color & Talea Engine)" $ do
+    it "evaluates iso-AbE3C#5-1324 with default organ and LCM cycle 12 (30 16ths)" $ do
+      res <- runEval (processInput "iso-AbE3C#5-1324")
+      case res of
+        Right s -> do
+          s `shouldContain` "Color=[Ab4, E3, C#5] (3 notes)"
+          s `shouldContain` "Talea=[1, 3, 2, 4]"
+          s `shouldContain` "Cycle=12 notes (30 16ths)"
+          s `shouldContain` "Instrument=Organ"
+        Left e -> expectationFailure e
+
+    it "evaluates whitespace-insensitive colon-delimited talea: iso-G E# Gb 6 E3 C# 5-4:2:2:8:7:24" $ do
+      res <- runEval (processInput "iso-G E# Gb 6 E3 C# 5-4:2:2:8:7:24")
+      case res of
+        Right s -> do
+          s `shouldContain` "Color=[G4, E#4, Gb6, E3, C#5] (5 notes)"
+          s `shouldContain` "Talea=[4, 2, 2, 8, 7, 24] (6 steps, 47 16ths)"
+          s `shouldContain` "Cycle=30 notes (235 16ths)"
+          s `shouldContain` "Instrument=Organ"
+        Left e -> expectationFailure e
+
+    it "supports custom instrument and tempo: iso-C4D4-2:2-albini-120" $ do
+      res <- runEval (processInput "iso-C4D4-2:2-albini-120")
+      case res of
+        Right s -> do
+          s `shouldContain` "Instrument=Albini"
+          s `shouldContain` "Quarter Note Tempo=120 BPM"
+        Left e -> expectationFailure e
+
+    it "supports trailing hyphen: iso-A4B4-12-fripp-" $ do
+      res <- runEval (processInput "iso-A4B4-12-fripp-")
+      case res of
+        Right s -> s `shouldContain` "Instrument=Fripp"
+        Left e -> expectationFailure e
+
+    it "supports numeric tempo without instrument: iso-C4D4-22-140" $ do
+      res <- runEval (processInput "iso-C4D4-22-140")
+      case res of
+        Right s -> do
+          s `shouldContain` "Instrument=Organ"
+          s `shouldContain` "Quarter Note Tempo=140 BPM"
+        Left e -> expectationFailure e
+
+    it "supports rests R, _, and numbered rests R<num>: iso-C4 R4 D4 _2 E4-222" $ do
+      res <- runEval (processInput "iso-C4 R4 D4 _2 E4-222")
+      case res of
+        Right s -> s `shouldContain` "Color=[C4, R4, D4, R2, E4] (5 notes)"
+        Left e -> expectationFailure e
+
+    it "computes cycle sixteenths correctly with R and R<num>" $ do
+      res1 <- runEval (processInput "iso-C4RE4-222")
+      case res1 of
+        Right s -> do
+          s `shouldContain` "Color=[C4, R, E4] (3 notes)"
+          s `shouldContain` "Cycle=3 notes (5 16ths)"
+        Left e -> expectationFailure e
+      res2 <- runEval (processInput "iso-C4R4E4-222")
+      case res2 of
+        Right s -> do
+          s `shouldContain` "Color=[C4, R4, E4] (3 notes)"
+          s `shouldContain` "Cycle=3 notes (8 16ths)"
+        Left e -> expectationFailure e
+
+    it "supports 0 in single-digit talea: iso-C4D4E4-204" $ do
+      res <- runEval (processInput "iso-C4D4E4-204")
+      case res of
+        Right s -> do
+          s `shouldContain` "Talea=[2, 0, 4] (3 steps, 6 16ths)"
+          s `shouldContain` "Cycle=3 notes (6 16ths)"
+        Left e -> expectationFailure e
+
+    it "supports 0 in colon-delimited talea: iso-C4D4E4-2:0:4" $ do
+      res <- runEval (processInput "iso-C4D4E4-2:0:4")
+      case res of
+        Right s -> do
+          s `shouldContain` "Talea=[2, 0, 4] (3 steps, 6 16ths)"
+          s `shouldContain` "Cycle=3 notes (6 16ths)"
+        Left e -> expectationFailure e
+
+    it "rejects all-zero single-digit talea: iso-C4D4-00" $ do
+      res <- runEval (processInput "iso-C4D4-00")
+      case res of
+        Right s -> s `shouldContain` "Error"
+        Left e -> e `shouldContain` "at least one duration greater than 0"
+
+    it "rejects all-zero colon-delimited talea: iso-C4D4-0:0" $ do
+      res <- runEval (processInput "iso-C4D4-0:0")
+      case res of
+        Right s -> s `shouldContain` "Error"
+        Left e -> e `shouldContain` "at least one duration greater than 0"
+
+    it "rejects unsupported instrument" $ do
+      res <- runEval (processInput "iso-C4D4-22-synthesizer")
+      case res of
+        Right s -> s `shouldContain` "Error"
+        Left e -> e `shouldContain` "Unsupported isorhythm instrument"
+
+    it "rejects duplicate tempo" $ do
+      res <- runEval (processInput "iso-C4D4-22-120-140")
+      case res of
+        Right s -> s `shouldContain` "Error"
+        Left e -> e `shouldContain` "specified more than once"
+
+    it "supports microtonal pitch adjustment with m(inus) and p(lus): iso-A#4m50C3p25-24" $ do
+      res <- runEval (processInput "iso-A#4m50C3p25-24")
+      case res of
+        Right s -> do
+          s `shouldContain` "Color=[A#4m50, C3p25] (2 notes)"
+          s `shouldContain` "Talea=[2, 4]"
+          s `shouldContain` "Cycle=2 notes (6 16ths)"
+        Left e -> expectationFailure e
+
+    it "defaults omitted octave to 4 with microtonal pitch: iso-Am50-2" $ do
+      res <- runEval (processInput "iso-Am50-2")
+      case res of
+        Right s -> s `shouldContain` "Color=[A4m50] (1 notes)"
+        Left e -> expectationFailure e
+
+    it "rejects missing cents digits after m or p: iso-Am-2" $ do
+      res <- runEval (processInput "iso-Am-2")
+      case res of
+        Right s -> s `shouldContain` "Error"
+        Left e -> e `shouldContain` "Missing cents digits"
+
+    it "supports note volumes after tempo (colon-delimited percentages): iso-C4D4-22-120-80:50:100" $ do
+      res <- runEval (processInput "iso-C4D4-22-120-80:50:100")
+      case res of
+        Right s -> do
+          s `shouldContain` "Quarter Note Tempo=120 BPM"
+          s `shouldContain` "Volumes=[80%, 50%, 100%]"
+          s `shouldContain` "Cycle=6 notes (12 16ths)"
+        Left e -> expectationFailure e
+
+    it "computes polymetric cycle length as LCM of color, talea, and separate-length volume: iso-C4D4-1324-120-80:50:100" $ do
+      res <- runEval (processInput "iso-C4D4-1324-120-80:50:100")
+      case res of
+        Right s -> do
+          s `shouldContain` "Color=[C4, D4] (2 notes)"
+          s `shouldContain` "Talea=[1, 3, 2, 4] (4 steps, 10 16ths)"
+          s `shouldContain` "Volumes=[80%, 50%, 100%]"
+          s `shouldContain` "Cycle=12 notes (30 16ths)"
+        Left e -> expectationFailure e
+
+    it "computes tripartite LCM cycle with 3 notes, 2 talea steps, and 5 volumes: iso-C4D4E4-22-120-80:50:100:60:40" $ do
+      res <- runEval (processInput "iso-C4D4E4-22-120-80:50:100:60:40")
+      case res of
+        Right s -> do
+          s `shouldContain` "Cycle=30 notes (60 16ths)"
+          s `shouldContain` "Volumes=[80%, 50%, 100%, 60%, 40%]"
+        Left e -> expectationFailure e
+
+    it "supports note volumes as single-digit sequence after tempo: iso-C4D4-22-120-85" $ do
+      res <- runEval (processInput "iso-C4D4-22-120-85")
+      case res of
+        Right s -> do
+          s `shouldContain` "Quarter Note Tempo=120 BPM"
+          s `shouldContain` "Volumes=[80%, 50%]"
+        Left e -> expectationFailure e
+
+    it "supports note volumes without tempo parameter: iso-C4D4-22-80:50" $ do
+      res <- runEval (processInput "iso-C4D4-22-80:50")
+      case res of
+        Right s -> do
+          s `shouldContain` "Volumes=[80%, 50%]"
+        Left e -> expectationFailure e
+
+    it "supports decimal note volumes <= 1.0: iso-C4D4-22-120-0.8:0.5" $ do
+      res <- runEval (processInput "iso-C4D4-22-120-0.8:0.5")
+      case res of
+        Right s -> do
+          s `shouldContain` "Volumes=[80%, 50%]"
+        Left e -> expectationFailure e

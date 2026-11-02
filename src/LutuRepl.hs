@@ -7,15 +7,17 @@ import LutuDefines (minEvalPower, maxEvalPower, CommaMode(..))
 import LutuMorphemes (evalLutuExpr, stripWhitespace) 
 
 import LutuState ( Eval, debugInit, disableDebug, enableDebugToFile, enableDebugToExprFile, enableDebugStdout, setDebugDir, getDebugDir, readCacheFromFile
-                 , saveCacheToFile, setEvalUBPowerOf10, disableTokenDisplay, enableTokenDisplay, setEvalMinPowerOf10
+                 , saveCacheToFile, setEvalUBPowerOf10, disableTokenDisplay, enableTokenDisplay
                  , initialEvalState, runEval, inWebMode, getCacheFileName, setCacheFileName, getDebugFileName, setDebugFileName, FileStatus(..)
                  , getExprHistory, getExprCache, getFromExprCache, getLastCommand, getResultCache, purgeCaches, saveOffExprAndResult, saveLastExpr
-                 , setCommaMode
+                 , setCommaMode, throwLutuError
                  )
 
+import Control.Monad (foldM, when)
 import Control.Monad.State (liftIO, put, get, gets)
 import Text.Read (readMaybe)
-import Data.Char (isDigit, isSpace, toLower)
+import Data.Char (isDigit, isSpace, toLower, toUpper, isAlpha, digitToInt)
+import Data.Maybe (isJust)
 import Data.List (intercalate, isPrefixOf)
 import Data.List.Split (splitOn)
 import System.Exit (exitSuccess)
@@ -186,6 +188,7 @@ processInputImpl line =
     ('Y':'=':dr) -> setDebugDirCmd dr
     "y"          -> getDebugDirCmd
     (':' : rest) -> handleColonPrompt (':' : rest)
+    expr | isCustomIsoPrompt expr -> handleCustomIsorhythm expr
     expr         -> evalCatchallCmd expr
 
 handleColonPrompt :: String -> Eval String
@@ -217,14 +220,16 @@ handleColonPrompt rawCmd = do
       _            -> return "🔄 Factory reset to defaults completed"
     _ -> case lookupPromptMsg cmd of
       Just msg -> return msg
-      Nothing  ->
-        -- Check for prompt with 1 to 3 digit seed (1-100)
-        let (base, digits) = span (not . isDigit) cmd
-        in if not (null digits) && ((length digits <= 2 && digits /= "0" && digits /= "00") || digits == "100")
-             then case lookupPromptMsg base of
-                    Just msg -> return $ msg ++ " (variation seed " ++ digits ++ ")"
-                    Nothing  -> evalCatchallCmd rawCmd
-             else evalCatchallCmd rawCmd
+      Nothing
+        | isCustomIsoPrompt cmd -> handleCustomIsorhythm rawCmd
+        | otherwise ->
+            -- Check for prompt with 1 to 3 digit seed (1-100)
+            let (base, digits) = span (not . isDigit) cmd
+            in if not (null digits) && ((length digits <= 2 && digits /= "0" && digits /= "00") || digits == "100")
+                 then case lookupPromptMsg base of
+                        Just msg -> return $ msg ++ " (variation seed " ++ digits ++ ")"
+                        Nothing  -> evalCatchallCmd rawCmd
+                 else evalCatchallCmd rawCmd
 
 lookupPromptMsg :: String -> Maybe String
 lookupPromptMsg p = case p of
@@ -838,5 +843,240 @@ evalLutuExprCmd expr = do
       resp <- evalLutuExpr expr
       msg  <- saveOffExprAndResult expr resp
       return $ debugMsg ++ msg
+
+--------------------------------------------------------------------------------
+-- Custom Isorhythm Parsing & Cycle Analysis (iso-<color>-<talea>[-<inst>][-<tempo>])
+--------------------------------------------------------------------------------
+isCustomIsoPrompt :: String -> Bool
+isCustomIsoPrompt str =
+  let s = map toLower (filter (not . isSpace) str)
+      sNoColon = if not (null s) && head s == ':' then tail s else s
+  in "iso-" `isPrefixOf` sNoColon || "isorhythm-" `isPrefixOf` sNoColon
+
+data CustomIsoInfo = CustomIsoInfo
+  { isoNotes      :: [String]
+  , isoTalea      :: [Int]
+  , isoInstrument :: String
+  , isoTempo      :: Maybe Double
+  , isoVolumes    :: Maybe [Double]
+  , isoCycleNotes :: Int
+  , isoCycle16ths :: Int
+  } deriving (Show, Eq)
+
+handleCustomIsorhythm :: String -> Eval String
+handleCustomIsorhythm raw = do
+  case parseCustomIsorhythm raw of
+    Left err   -> throwLutuError err
+    Right info -> return $ formatCustomIsorhythmInfo info
+
+parseCustomIsorhythm :: String -> Either String CustomIsoInfo
+parseCustomIsorhythm raw = do
+  let s = filter (not . isSpace) raw
+      sLower = map toLower s
+      sNoColon = if not (null sLower) && head sLower == ':' then tail sLower else sLower
+      sNoColonRaw = if not (null s) && head s == ':' then tail s else s
+      (prefix, suffixRaw) = if "isorhythm-" `isPrefixOf` sNoColon
+                              then ("isorhythm-", drop 10 sNoColonRaw)
+                              else if "iso-" `isPrefixOf` sNoColon
+                                     then ("iso-", drop 4 sNoColonRaw)
+                                     else ("", sNoColonRaw)
+  if null prefix
+    then Left "Expected prompt starting with 'iso-' or 'isorhythm-'"
+    else do
+      let rawSegs = splitOn "-" suffixRaw
+          dropTrailingEmpty [] = []
+          dropTrailingEmpty [""] = []
+          dropTrailingEmpty (x:xs) = x : dropTrailingEmpty xs
+          segs = dropTrailingEmpty rawSegs
+      case segs of
+        [] -> Left "Isorhythm command cannot be empty. Format: iso-<color>-<talea>[-<instrument>][-<tempo>][-<volumes>]"
+        [_] -> Left "Missing talea duration sequence. Format: iso-<color>-<talea>[-<instrument>][-<tempo>][-<volumes>]"
+        (colorPart : taleaPart : extraParts) -> do
+          when (null colorPart) $ Left "Color pitch sequence cannot be empty"
+          when (null taleaPart) $ Left "Talea duration sequence cannot be empty"
+          when (length extraParts > 3) $ Left "Too many hyphen-separated parameters in isorhythm command"
+          notes <- parseColorNotes colorPart
+          talea <- parseTaleaDurations taleaPart
+          let nColor = length notes
+              nTalea = length talea
+          (inst, tempo, vols) <- parseExtraIsoParams nColor nTalea extraParts
+          let baseCycle = (nColor * nTalea) `div` gcd nColor nTalea
+              cycleNotes = case vols of
+                Just vs | not (null vs) ->
+                  let nV = length vs
+                  in (baseCycle * nV) `div` gcd baseCycle nV
+                _ -> baseCycle
+              stepDur i =
+                let t = talea !! (i `mod` nTalea)
+                    c = notes !! (i `mod` nColor)
+                in if t == 0
+                     then 0
+                     else case c of
+                       ('R':restDigits) | not (null restDigits) ->
+                         case reads restDigits of
+                           [(r, "")] -> r
+                           _         -> 1
+                       "R" -> 1
+                       _   -> t
+              cycle16ths = sum [stepDur i | i <- [0 .. cycleNotes - 1]]
+          return $ CustomIsoInfo notes talea inst tempo vols cycleNotes cycle16ths
+
+parseColorNotes :: String -> Either String [String]
+parseColorNotes [] = Left "Color pitch sequence cannot be empty"
+parseColorNotes str = go str []
+  where
+    go [] acc = if null acc then Left "Color must contain at least one note" else Right (reverse acc)
+    go (c:cs) acc
+      | c `elem` "rR_" =
+          let (digits, rest) = span isDigit cs
+              restToken = if null digits then "R" else "R" ++ digits
+          in go rest (restToken : acc)
+      | toLower c `elem` ['a'..'g'] =
+          let letter = toUpper c
+              (accidental, cs') = case cs of
+                ('#':rest) -> ("#", rest)
+                ('b':rest) -> ("b", rest)
+                _          -> ("", cs)
+              (octDigits, cs'') = span isDigit cs'
+              oct = if null octDigits then "4" else octDigits
+          in if not (null octDigits) && length octDigits > 1
+               then Left ("Invalid octave digit in color: " ++ octDigits)
+               else case cs'' of
+                 (sign:restCents) | toLower sign `elem` "mp" ->
+                   let (centsDigits, restFinal) = span isDigit restCents
+                   in if null centsDigits
+                        then Left ("Missing cents digits after '" ++ [sign] ++ "' in microtonal note")
+                        else go restFinal ((letter : accidental ++ oct ++ [toLower sign] ++ centsDigits) : acc)
+                 _ -> go cs'' ((letter : accidental ++ oct) : acc)
+      | otherwise = Left ("Invalid character in isorhythm color pitch sequence: '" ++ [c] ++ "'")
+
+parseTaleaDurations :: String -> Either String [Int]
+parseTaleaDurations [] = Left "Talea duration sequence cannot be empty"
+parseTaleaDurations str
+  | ':' `elem` str =
+      let parts = splitOn ":" str
+      in if any null parts
+           then Left "Empty duration found between colons in talea"
+           else do
+             nums <- mapM parseNum parts
+             if all (== 0) nums
+               then Left "Talea must contain at least one duration greater than 0"
+               else Right nums
+  | otherwise =
+      if not (all isDigit str)
+        then Left ("Talea must contain only digits or colons, got: " ++ str)
+        else do
+          let nums = map digitToInt str
+          if all (== 0) nums
+            then Left "Talea must contain at least one duration greater than 0"
+            else Right nums
+  where
+    parseNum s = case reads s of
+      [(n, "")] | n >= 0 -> Right n
+      _                 -> Left ("Invalid non-negative integer duration in talea: '" ++ s ++ "'")
+
+parseExtraIsoParams :: Int -> Int -> [String] -> Either String (String, Maybe Double, Maybe [Double])
+parseExtraIsoParams nNotes nTaleaSteps = foldM step ("organ", Nothing, Nothing)
+  where
+    step (curInst, curTempo, curVols) part
+      | isVolumeParam curTempo part = case parseIsoVolumes part of
+          Left err   -> Left err
+          Right vols -> if isJust curVols
+                          then Left "Volumes specified more than once in isorhythm prompt"
+                          else Right (curInst, curTempo, Just vols)
+      | all isDigit part = case reads part of
+          [(t, "")] | t > 0 -> if isJust curTempo
+                                 then Left "Quarter note tempo specified more than once"
+                                 else Right (curInst, Just (fromIntegral (t :: Int)), curVols)
+          _ -> Left ("Invalid tempo value in isorhythm prompt: " ++ part)
+      | isDouble part = case reads part of
+          [(t, "")] | t > 0 -> if isJust curTempo
+                                 then Left "Quarter note tempo specified more than once"
+                                 else Right (curInst, Just t, curVols)
+          _ -> Left ("Invalid tempo value in isorhythm prompt: " ++ part)
+      | all (\c -> isAlpha c || c == '_') part =
+          let norm = map toLower part
+              supportedInsts =
+                [ "organ", "portative", "portative_organ"
+                , "lute", "harp"
+                , "recorder", "wooden_recorder", "flute"
+                , "vielle", "fiddle"
+                , "crumhorn"
+                , "shawm"
+                , "sackbut", "trombone"
+                , "hurdygurdy", "hurdy_gurdy", "hurdy", "organistrum"
+                , "dulcimer", "psaltery"
+                , "voice", "choir", "motet"
+                , "albini", "steve_albini", "bigblack", "shellac", "kerosene"
+                , "fripp", "frippertronics"
+                , "mellotron", "strings"
+                , "theremin"
+                , "moog", "minimoog"
+                , "ondes", "ondesmartenot"
+                , "chug"
+                , "marimba", "zappa"
+                ]
+          in if curInst /= "organ"
+               then Left "Instrument specified more than once in isorhythm prompt"
+               else if norm `notElem` supportedInsts
+                 then Left ("Unsupported isorhythm instrument: '" ++ part ++ "'. Supported: organ, lute, recorder, vielle, crumhorn, shawm, sackbut, hurdygurdy, dulcimer, voice, albini, fripp, mellotron, theremin, moog, ondes, chug, marimba")
+                 else Right (norm, curTempo, curVols)
+      | otherwise = Left ("Unrecognized isorhythm parameter: '" ++ part ++ "'")
+
+    isVolumeParam curTempo s =
+      ':' `elem` s || (isJust curTempo && all isDigit s && (length s == nNotes || length s == nTaleaSteps))
+
+    isDouble s = case reads s :: [(Double, String)] of
+      [(_, "")] -> True
+      _         -> False
+
+parseIsoVolumes :: String -> Either String [Double]
+parseIsoVolumes [] = Left "Volume sequence cannot be empty"
+parseIsoVolumes str
+  | ':' `elem` str =
+      let parts = splitOn ":" str
+      in if any null parts
+           then Left "Empty volume found between colons"
+           else do
+             nums <- mapM parseVol parts
+             Right (normalizeVolumes nums)
+  | all isDigit str =
+      let nums = map (fromIntegral . digitToInt) str
+      in Right (normalizeVolumes nums)
+  | otherwise = Left ("Invalid volume sequence: '" ++ str ++ "'")
+  where
+    parseVol s = case reads s of
+      [(v, "")] | v >= 0 -> Right (v :: Double)
+      _                  -> Left ("Invalid volume number: '" ++ s ++ "'")
+
+    normalizeVolumes nums
+      | null nums = []
+      | all (<= 1.0) nums = nums
+      | all (<= 10.0) nums && all isInteger nums = map (/ 10.0) nums
+      | otherwise = map (/ 100.0) nums
+      where
+        isInteger n = n == fromInteger (round n)
+
+formatCustomIsorhythmInfo :: CustomIsoInfo -> String
+formatCustomIsorhythmInfo (CustomIsoInfo notes talea inst tempo vols cNotes c16ths) =
+  "📜 Isorhythm: Color=[" ++ intercalate ", " notes ++ "] (" ++ show (length notes) ++ " notes), " ++
+  "Talea=[" ++ intercalate ", " (map show talea) ++ "] (" ++ show (length talea) ++ " steps, " ++ show (sum talea) ++ " 16ths), " ++
+  "Cycle=" ++ show cNotes ++ " notes (" ++ show c16ths ++ " 16ths), " ++
+  "Instrument=" ++ capitalize inst ++
+  (case tempo of
+    Just t  ->
+      let (r :: Int) = round t
+      in ", Quarter Note Tempo=" ++ (if fromIntegral r == t then show r else show t) ++ " BPM"
+    Nothing -> "") ++
+  (case vols of
+    Just vs -> ", Volumes=[" ++ intercalate ", " (map formatVol vs) ++ "]"
+    Nothing -> "")
+  where
+    capitalize [] = []
+    capitalize (x:xs) = toUpper x : xs
+    formatVol v =
+      let pct :: Int
+          pct = round (v * 100)
+      in show pct ++ "%"
 
 
