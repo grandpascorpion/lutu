@@ -1,0 +1,215 @@
+Additional vowels (capitalized)
+bA - "connective" 9
+ba - 9 - from semBilan
+be - reverse BasE list
+bE - take the list and append it's reverse. Now two lists
+bI - "power bridge connective" 9
+bi - like ti but from the back. If omit: 1st before last
+bo - begin expr
+bO - nth permutation
+bu - 1000 - from riBu (Indonesian)
+bU - "connective" 1000
+bY - "start hyper connective" 9
+by - Bower's array notation (>=4)
+cA -  hyperop + conclude subexpr (equiv. to c(a) + hO)
+ca - hyperOp fcn (for even digit HO)
+ce - Change base (expression: old base to new base)
+cE - permutations count: P(n: k)
+cI - get default HO level (def = 3: exponentiation) 
+ci - set HO for default HO and coefficients (with the 1 exception)
+co - combine numbers (enable)
+cO - set both fO and sO to the same HO level
+cu - choose function: N: K (should be smaller than N-K?)
+cU - set base back to default
+cy - Chris Byrd's BAN notation and other dimentsional separators
+dA - "connective" 2
+da - 2 - from DuA (Indonesian)
+dE - drop n from back of list: L: n: dE (1 by default)
+de - drop n from list: L: n: de (1 by default)
+dI - "power bridge connective" 2
+di - GCD
+dO - delete all instances
+do - don't combine digits (disable)
+dU - "connective" 10,000
+du - ten thousanD (10 ^ 4)
+dY - "start hyper connective" 2
+fA - "connective" 0
+fa - 0 (FAllacy to div by zero)
+fe - flip (or reverse) both base and HO lists
+fE - get default polynomial coeFFs HO (default = 2: mult)
+fI - "power bridge connective" 0
+fi - divide (this is only meant for exact division)
+fo - prime FactOrization: list of (prime: exponent) pairs
+fO - set default HO for poly coeFFIcIents (default = 2: mult)
+fU - "connective" 100,000
+fu - one hundred thousand (10^ Five)
+fy - Fast growing hierarchy
+fY - phi (multiple parameter) (a start hyper conn. doesn't make sense for 0)
+gA - greedy variables (All): included in list
+ga - siGmA ( divisor sum)
+gE - get (take) n from back of list: L: N: gE
+ge - get (take) n from list (format: L: N: ge): removing them
+gi - neGate / subtract
+gI - Non-greedy variables Included in list 
+go - ("go" and) set a variable
+gO - retrieve the last variable set
+gU - greedy vars: Unincluded in list
+gu - pre-update variable and load it in (like gO-) ???
+gy - omeGa (fgh)
+ha - hyper separator (1)
+he - hyper separator (3)
+hE - logarithm
+hI - HeIght (example: h(a: b: c) = x in  a = b (HO: c) x)
+hi - hyper separator (4)
+hO - complete (or "acHieve") an expressiOn.  Used after cap. cons
+ho - general hyper separator (n) FCN
+hU -  root 
+hu - hyper separator (2)
+hY - Enclose a subexpression in parens and come down one level (for nested and arg lists > 10)
+hy - Enclose an expr in parens.  Use ha- etc for dim. separators (then embed with w for more > 1)
+jA - "connective" 7
+ja - 7 - from tuJuh (Indonesian)
+je - geom. sequence of terms (3 params: start: step: number of terms)
+jE - like je but descending (doesn't make sense below exp.)
+jI - "power bridge connective" 7
+ji - rotate num left (one list: one scalar: last taken as number to rotate)
+jo - like 'to' but for geometric progressions
+jO - no + jo
+jU - "connective" 1M
+ju - million (10^6) from seJUta (Indonesian)
+jY - "start hyper connective" 7
+jy - Graham's array notation (Graham was a Juggler)
+ka - concatenate
+kA - sequence but keep in repeat sequence (mo)
+kE - scan left
+ke - sKan
+kI - iterate on repetition like extended E (lutuvtukI = E100#100#100: lututadamI = E100#3#2).  Different 
+ki - rotate num right (one list: one scalar: last taken as number to rotate)
+kO - ??? post-update variable and load it into memory (like gO-)
+ko - "come down" 
+ku - radiKUl (radical) of a number
+kU - sort
+ky - Conway's arrow notation
+kY - higher level Conway function (via Chris Hurford)
+lA - "connective" 8
+la - 8 - from diLApan
+le - # of LEvels / bases
+lE - list LEngth
+lI - "power bridge connective" 8
+li - iterate on param counting from the back (takes a list and one param)
+lo - like a list comma
+lO - no + hO - evaluate and return from frame (lOwer stack)
+lu - 10 - from sepuLUh (Indonesian)
+lU - "connective" 10
+lY - "start hyper connective" 8
+ly - Legion (Array of Operators)
+mA - "connective" 5
+ma - 5 from liMA
+mE - LCM
+me - map function
+mI - "power bridge connective" 5
+mi - rotate hyperops left (one list: one scalar: last taken as number to rotate)
+mo - for repeat (more) 
+mO = no + mo (evaluate and use as last param for repeat (mo)
+mu - billion (10^9) - from seMilyar  (Indonesian)
+mU - "connective" 1B
+mY - "start hyper connective" 5
+my - mo + by (repeat plus Bower)
+nA - "connective" 6
+na - 6 - from eNAm
+nE - mInus 1 (whanh like a baby because you lost one
+ne - NumbEr (bases)
+nI - "power bridge connective" 6
+ni - rotate hyperops right (one list: one scalar: last taken as number to rotate)
+no - evaluate to a Number / scalar
+nO = evaluate everythiNg (multi-frame)
+nu - miNimUm of a list
+nU - sort in descending order
+nY - "start hyper connective" 6
+ny - maximum of a list (mNem: -y morphemes are big!)
+pA - "connective" 4
+pa - 4 - from emPAt
+pe - reverse hyperoPErator list
+pE - add 1 (additiVE)
+pI - "power bridge connective" 4
+pi - comPlete iteration
+pO - alternating pairs of coefficient and exponents (or should it be the coeffs followed by "exponents")?
+po - polynomial (in Legion notation)
+pU - "connective" 100M
+pu - one hundred million (10^8)
+pY - "start hyper connective" 4
+py - ePsilon
+qA - greater than
+qa - less than
+qE - greater than or equal
+qe - less than or equal
+qi - equal
+qI - not equal
+qu - eQUivalence (both true or both false)
+qU - implication (true unless p is false and q is true)
+rA - flatten
+ra - last "non-simple" Referrent
+re - 3rd referrent
+rE - divisor count
+ri - Repeat at end to fill up levels
+rI - Stirling numbers of 2nd kind
+ro - nth Referrent (FCN)
+ru - 2nd Referrent
+rY - partition count
+sA - "connective" 1
+sa - 1 - SAtu
+sE - get default polynomial HO (default = 3: exp)
+se - zip (two or more lists)
+sI - "power bridge connective" 1
+si - iterate on param counting from the front (takes a list and one param)
+so - from ellipsis …
+sO - set default HO (slot) for poly coefficents (default = 3: exp)
+sU - "connective" 10M
+su - ten million (10^Seven)
+sy - gamma (infinite neSting of phi or Fefermann-"S"chutte Ordinal ) )
+sY - splIt into digits (two parameters: 2nd is base?)
+tA - "connective" 3
+ta - 3 - from TIga
+te - arith. sequence of terms (3 params: start: step: number of terms)
+tE - like te but descending (doesn't make sense below exp.)
+tI - "power bridge connective" 3
+ti - iTeratIon - 0-2 params. if 0 supplied: iterate on 2nd parameter
+to - arith. progression: a to b step c (one by one). 1P:1:b:1.  2P:a:b:1
+tO - no + to 
+tu - 100 -from raTu (Indonesian)
+tU - "connective" 3
+tY - "start hyper connective" 3
+ty - eTa (fgh)
+wa - 'And' (logical op) (2 or more args) like && (pause before)
+wA - none are true (2 or more args)
+we - any (logical op) like || (or) (2 or more args)
+wE - any are faise (NAND) (2 or more args)
+wi - "is even" boolean 
+wI - primality check
+wo - separator between "THEN" and "ELSE"
+wO - Weak HO - append to HO (for HO > 4) (must pause before sound)
+wU - Catalan numbers  (1 / (n + 1)) * choose (2n! / n!)
+wu - NOT logical operator
+wu - DO I NEED THIS?  some (logical op) 2 or more (like XOR)
+wY - interWeave a list of bases and hYperoperations
+xA - first n primes
+xa - nth prime
+xe - totient
+xE - primes below n: aka pi(n)
+xI - divisor count
+xi - mod (modXIlus)- X mod Y => X: Y: je
+xo - divisor set
+xO - divisor set (excluding 1)
+xu - nth divisor (must pause before sound)
+xU - partition (by predicate)
+xY - combines pO with -xy
+xy - X in legion notation (with additional vowels appended)
+za - last referrent (H)
+zA - like map but it will add another entry to each zipped tuple
+zE - get default poly term grouping HO (default = 1: add)
+ze - RM 3rd referrent (H)  No same as -z
+zi - hyperOp list
+zo - nth referrent (FCN) (H)
+zO - set default HO for polynomiaL term grouping (default = 1: add)
+zu - 2nd referrent (H)
+zy - Zeta (fgh)

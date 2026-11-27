@@ -8,21 +8,24 @@ module LutuStateCore ( Eval, EvalState(..), EvalFrame(..), ExprState(..), FileSt
                       , getCurrentFrame, updateCurrentFrame, withCurrentFrame
                       , getTokenIndex, getTokens, getTokensAdj, getNextExpectedVar, updateNextExpectedVar
                       , getBindings, updateBindings, fmtPath
+                      , getConsumedTokenIndices, addConsumedTokenIndex
+                      , getPendingBaseRecurrence, setPendingBaseRecurrence
+                      , getPendingHORecurrence, setPendingHORecurrence
                       , getEvalUBPowerOf10, setEvalUBPowerOf10, setEvalMinPowerOf10
                       , getIdentifier, loadDefaultIdentifierCore, loadIdentifierCore, setDefaultIdentifierCore, setInternalIdentifierCore
                       , getNonSimpleValue, getNthNonSimpleValueCore
-                      , getDisplayConfig, setDisplayConfig, setCommaMode
+                      , getDisplayConfig, setDisplayConfig, setCommaMode, setHODisplayMode, getMaxRangeTermsDisplayed, setMaxRangeTermsDisplayed
+                      , getRawListMode, setRawListMode
                       , getCachedCompare, saveCachedCompare, isCompareInStack, pushCompareStack, popCompareStack
                       , throwLutuError, failEval, liftResult
                       ) where
 
-import LutuDefines ( BindingEntry(..), CommaMode(..), DebugSink(..), DisplayConfig(..), NumericCombineMode(..), TokenShape(..), RawPowerTerm, Result, Value(..)
+import LutuDefines ( BindingEntry(..), CommaMode(..), DebugSink(..), DisplayConfig(..), HODisplayMode(..), NumericCombineMode(..), TokenShape(..), RawPowerTerm, Result, Value(..)
                    , defaultDisplayConfig
                    , defaultHOLevelVarName, numericBaseVarName, polyTermsHOVarName, polySlotHOVarName, polyCoeffHOVarName
-                   , defaultNumericBase, hoAdd, hoMult, hoExp, minEvalPower
-                   , getIntegerValue, varBorderCheck, varNextMap, varMinimumMap )
+                   , defaultNumericBase, hoAdd, hoMult, hoExp, minEvalPower )
 
-import Control.Monad.State (evalStateT, MonadState, StateT, liftIO, get, gets, modify)
+import Control.Monad.State (evalStateT, StateT, liftIO, get, gets, modify)
 import qualified Control.Monad.Except as E
 import Data.Maybe (fromMaybe)
 import qualified Data.Map.Strict as M
@@ -47,9 +50,10 @@ data EvalState = EvalState
   , powerUBForEval     :: Int
   , powerUBForEvalSave :: Int
   , lastExpr           :: String
-  , maxRangePreview    :: Int
+  , maxRangeTermsDisplayed :: Int
   , resultCache        :: M.Map String String
   , tokenDispEnabled   :: Bool
+  , rawListMode        :: Bool
   , displayConfig      :: DisplayConfig
   , compareCache       :: M.Map (Value, Value) Ordering
   , compareStack       :: S.Set (Value, Value)
@@ -70,9 +74,10 @@ initialEvalState = EvalState
   , powerUBForEval     = minEvalPower
   , powerUBForEvalSave = minEvalPower
   , lastExpr           = ""
-  , maxRangePreview    = 10
+  , maxRangeTermsDisplayed = 10
   , resultCache        = M.empty
   , tokenDispEnabled   = False
+  , rawListMode        = False
   , displayConfig      = defaultDisplayConfig
   , compareCache       = M.empty
   , compareStack       = S.empty
@@ -87,6 +92,24 @@ setDisplayConfig cfg = modify $ \st -> st { displayConfig = cfg }
 
 setCommaMode :: CommaMode -> Eval ()
 setCommaMode cm = modify $ \st -> st { displayConfig = (displayConfig st) { commaMode = cm } }
+
+setHODisplayMode :: HODisplayMode -> Eval ()
+setHODisplayMode mode = modify $ \st -> st { displayConfig = (displayConfig st) { hoDisplayMode = mode } }
+
+getRawListMode :: Eval Bool
+getRawListMode = gets rawListMode
+
+setRawListMode :: Bool -> Eval ()
+setRawListMode flag = modify $ \st -> st { rawListMode = flag }
+
+getMaxRangeTermsDisplayed :: Eval Int
+getMaxRangeTermsDisplayed = gets maxRangeTermsDisplayed
+
+setMaxRangeTermsDisplayed :: Int -> Eval ()
+setMaxRangeTermsDisplayed n = modify $ \st ->
+  st { maxRangeTermsDisplayed = n
+     , displayConfig = (displayConfig st) { cfgMaxRangeTermsDisplayed = n }
+     }
 
 getCachedCompare :: Value -> Value -> Eval (Maybe Ordering)
 getCachedCompare v1 v2 = do
@@ -117,24 +140,32 @@ initialEvalStateWeb :: EvalState
 initialEvalStateWeb = initialEvalState { webMode = True }
 
 data ExprState = ExprState
-  { bindings          :: M.Map Char [BindingEntry]
-  , frameStack        :: [EvalFrame]
-  , nextExpectedVar   :: [(Char, Int)]
-  , tokens            :: [String]
-  , tokensAdj         :: [String]
-  , tokenShapes       :: [TokenShape]
-  , tokenIndex        :: Int
+  { bindings              :: M.Map Char [BindingEntry]
+  , frameStack            :: [EvalFrame]
+  , nextExpectedVar       :: [(Char, Int)]
+  , tokens                :: [String]
+  , tokensAdj             :: [String]
+  , tokenShapes           :: [TokenShape]
+  , tokenSpaces           :: [Bool]
+  , tokenIndex            :: Int
+  , consumedTokenIndices  :: [Int]
+  , pendingBaseRecurrence :: Maybe (String, [Value], Int)
+  , pendingHORecurrence   :: Maybe (String, [Value])
   } deriving (Eq, Show)
 
 initialExprState :: ExprState
 initialExprState = ExprState
-  { bindings          = defaultBindingMap
-  , frameStack        = [initialEvalFrame]
-  , nextExpectedVar   = [(dfltVarName, 1)]
-  , tokens            = []
-  , tokensAdj         = []
-  , tokenShapes       = []
-  , tokenIndex        = badIndex + 1
+  { bindings              = defaultBindingMap
+  , frameStack            = [initialEvalFrame]
+  , nextExpectedVar       = [(dfltVarName, 1)]
+  , tokens                = []
+  , tokensAdj             = []
+  , tokenShapes           = []
+  , tokenSpaces           = []
+  , tokenIndex            = badIndex + 1
+  , consumedTokenIndices  = []
+  , pendingBaseRecurrence = Nothing
+  , pendingHORecurrence   = Nothing
   }
 
 data EvalFrame = EvalFrame
@@ -154,6 +185,9 @@ data EvalFrame = EvalFrame
   , combineOnlyToPairs   :: Bool
   , startingTokenIndex   :: Int
   , hasPolyConstructor   :: Bool
+  , mapLambdaBody        :: Maybe ([String], [Bool])
+  , lambdaElementArgs    :: [Value]
+  , lambdaSortElementBArgs :: Maybe [Value]
   } deriving (Eq, Show)
 
 initialEvalFrame :: EvalFrame
@@ -174,6 +208,9 @@ initialEvalFrame = EvalFrame
   , combineOnlyToPairs   = False
   , startingTokenIndex   = 0
   , hasPolyConstructor   = False
+  , mapLambdaBody        = Nothing
+  , lambdaElementArgs    = []
+  , lambdaSortElementBArgs = Nothing
   }
 
 defaultBindingMap :: M.Map Char [BindingEntry]
@@ -219,6 +256,30 @@ updateBindings :: EvalState -> M.Map Char [BindingEntry] -> EvalState
 updateBindings st b =
   let e = exprState st
   in st { exprState = e { bindings = b } }
+
+getConsumedTokenIndices :: Eval [Int]
+getConsumedTokenIndices = gets (consumedTokenIndices . exprState)
+
+addConsumedTokenIndex :: Int -> Eval ()
+addConsumedTokenIndex idx = modify $ \st ->
+  let e = exprState st
+  in st { exprState = e { consumedTokenIndices = idx : consumedTokenIndices e } }
+
+getPendingBaseRecurrence :: Eval (Maybe (String, [Value], Int))
+getPendingBaseRecurrence = gets (pendingBaseRecurrence . exprState)
+
+setPendingBaseRecurrence :: Maybe (String, [Value], Int) -> Eval ()
+setPendingBaseRecurrence rec = modify $ \st ->
+  let e = exprState st
+  in st { exprState = e { pendingBaseRecurrence = rec } }
+
+getPendingHORecurrence :: Eval (Maybe (String, [Value]))
+getPendingHORecurrence = gets (pendingHORecurrence . exprState)
+
+setPendingHORecurrence :: Maybe (String, [Value]) -> Eval ()
+setPendingHORecurrence rec = modify $ \st ->
+  let e = exprState st
+  in st { exprState = e { pendingHORecurrence = rec } }
 
 fmtPath :: FilePath -> IO FilePath
 fmtPath p = canonicalizePath $ normalise p

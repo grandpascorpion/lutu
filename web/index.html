@@ -1,0 +1,1538 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+  <meta charset='UTF-8'>
+  <meta name='viewport' content='width=device-width, initial-scale=1.0'>
+  <title>Lutu Studio</title>
+  <script>
+    (function() {
+      try {
+        window.name = 'lutu_main_studio';
+        const t = localStorage.getItem('lutu-theme') || 'dark';
+        if (t === 'light') document.documentElement.classList.add('light-theme');
+      } catch(e) {}
+    })();
+  </script>
+  <!-- Distinct monospace fonts for unambiguous I vs l vs 1 -->
+  <link rel='preconnect' href='https://fonts.googleapis.com'>
+  <link rel='preconnect' href='https://fonts.gstatic.com' crossorigin>
+  <link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap' rel='stylesheet'>
+  <link rel='stylesheet' href='css/studio.css'>
+</head>
+<body>
+  <header>
+    <div class='logo'>
+      <span>⚡ Lutu Studio</span>
+      <span class='logo-badge'>v0.2</span>
+    </div>
+    <div class='header-controls'>
+      <button id='btnMatrixToggle' onclick='toggleMatrixVisibility()' title='Toggle 19-Column Lutu Morpheme Matrix & Token Builder (--matrix / ?matrix=1)'>🧩 Matrix</button>
+      <button id='btnPromptList' onclick='openPromptListModal()' title='Browse, filter, and audition all built-in synthesizers, isorhythms, and creative prompt commands (:list)'>📋 List Prompts</button>
+      <button id='btnStudioHelp' onclick='openAVHelpModal()' title='Open comprehensive Lutu Studio and A/V DAW User Guide & Documentation'>❓ Help</button>
+      <button onclick='if (event.shiftKey) { selectSoundMode("off"); event.preventDefault(); event.stopPropagation(); } else { openAVStandaloneTab(); }' id='soundModalBtn' title='Open A/V Studio Pro in a standalone browser tab (Shift-click to mute all sound)'>🔊 A/V</button>
+      <button id='wavesToggleBtn' onclick='toggleWavesMode()' style='background: var(--accent-color); color: #000; box-shadow: 0 0 8px rgba(0,255,102,0.4); font-weight: 700;' title='Toggle animated background phosphor waves, particle streaks, and creatures (Nessie, Hat Man, Manta Ray, Seagulls)'>🌊 Waves</button>
+      <button id='themeToggle' onclick='toggleTheme()' title='Toggle between Dark and Light color themes (Ctrl+Shift+D / Ctrl+Shift+L)'>☀️ Light Theme</button>
+      <button onclick='clearOutput()' title='Clear evaluation history and console output'>🗑 Clear</button>
+    </div>
+  </header>
+
+  <div class='workspace'>
+    <div class='output-container'>
+      <canvas id='outputStreaksCanvas'></canvas>
+      <div id='outputFlashOverlay'></div>
+      <div id='output'>
+        <div id='outputEntries'></div>
+      </div>
+    </div>
+  </div>
+
+  <div class='studio-panel studio-panel-clean' id='studioPanel'>
+    <div id='matrixPanelSection' style='display: none;'>
+      <div id='matrixResizer' class='matrix-resizer' title='Drag to resize Morpheme Matrix or click Pull Down/Up'>
+        <div class='resizer-grip'></div>
+        <button type='button' id='matrixCollapseBtn' class='matrix-collapse-btn'>
+          <span class='arrow'>▼</span>
+          <span id='matrixCollapseText'>Pull Down Matrix</span>
+        </button>
+      </div>
+      <div class='matrix-menu-bar' style='display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--border-color);'>
+        <div style='display: flex; align-items: center; gap: 6px; flex-wrap: wrap;'>
+          <span style='font-size: 11px; font-weight: 800; color: var(--accent-color);'>🧩 Morpheme Matrix</span>
+          <button type='button' id='shiftToggleBtn' onclick='toggleShiftMode()' style='padding: 2px 8px; font-size: 10.5px; font-weight: 700; background: var(--button-bg); color: var(--button-text); border: 1px solid var(--border-color); border-radius: 4px; cursor: pointer;' title='Toggle Subexpression Capitalization (Shift)'>⇧ Shift</button>
+          <button type='button' id='macronToggleBtn' onclick='toggleMacronMode()' style='padding: 2px 8px; font-size: 10.5px; font-weight: 700; background: var(--button-bg); color: var(--button-text); border: 1px solid var(--border-color); border-radius: 4px; cursor: pointer;' title='Toggle Macron Display for Bank-2 Vowels'>ā Macron</button>
+          <button type='button' onclick='clearExprInput()' style='padding: 2px 8px; font-size: 10.5px; font-weight: 700; background: var(--button-bg); color: var(--button-text); border: 1px solid var(--border-color); border-radius: 4px; cursor: pointer;' title='Clear expression input'>⌫ Clear Input</button>
+        </div>
+        <div id='shiftSubexprBanner' style='font-size: 10.5px; color: #f59e0b; display: none;'>Subexpression Mode: Select opener</div>
+      </div>
+      <div class='matrix-wrapper'>
+        <div id='matrixContainer' class='morpheme-matrix'></div>
+      </div>
+    </div>
+    <div class='input-row'>
+      <textarea id='exprInput' placeholder='Enter expression or prompt...'></textarea>
+      <button class='eval-btn' onclick='submitExpression()' title='Evaluate expression or prompt (Enter)'>Evaluate ↵</button>
+    </div>
+    <div class='guide-hint'>
+      <span><strong>Tips:</strong> Enter: eval • Shift+Enter: newline • <code>list</code> • <code>audio &lt;path&gt;</code> • Shift+A/V: mute</span>
+    </div>
+  </div>
+
+  <!-- Floating Tooltip -->
+  <div id='hoverTooltip'></div>
+
+  <!-- Comprehensive Lutu Studio & A/V DAW User Guide Modal -->
+  <div id='avHelpModal' class='modal-overlay' onclick='onModalOverlayClick(event, "avHelpModal")'>
+    <div class='modal-card help-modal-card' style='max-width: 900px; width: 95vw; max-height: 90vh; display: flex; flex-direction: column;' onclick='event.stopPropagation()'>
+      <div class='modal-header' style='display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;'>
+        <div style='display: flex; align-items: center; gap: 8px;'>
+          <div class='modal-title' style='color: var(--accent-color); font-size: 16px; font-weight: 800;'>📖 Lutu Studio Pro & A/V User Guide</div>
+          <span class='logo-badge' style='background: var(--accent-color); font-size: 10px;'>v0.2</span>
+        </div>
+        <button onclick='closeAVHelpModal()' style='padding: 4px 12px; font-size: 12px; font-weight: 700; background: var(--button-bg); border: 1px solid var(--button-border); border-radius: 4px; color: var(--button-text); cursor: pointer;'>✕ Close</button>
+      </div>
+
+      <!-- Help Navigation Tabs -->
+      <div class='help-tab-bar' style='display: flex; gap: 4px; overflow-x: auto; padding: 8px 0; border-bottom: 1px solid var(--border-color); flex-shrink: 0;'>
+        <button type='button' class='help-tab-btn active' id='btnHelpTabQuickstart' onclick='switchHelpTab("quickstart")'>🚀 Quickstart</button>
+        <button type='button' class='help-tab-btn' id='btnHelpTabMixer' onclick='switchHelpTab("mixer")'>🎛️ Mixer & Tracks</button>
+        <button type='button' class='help-tab-btn' id='btnHelpTabFX' onclick='switchHelpTab("fx")'>⚡ 12-Module FX</button>
+        <button type='button' class='help-tab-btn' id='btnHelpTabSynths' onclick='switchHelpTab("synths")'>🎹 Synthesizers</button>
+        <button type='button' class='help-tab-btn' id='btnHelpTabIsorhythm' onclick='switchHelpTab("isorhythm")'>🎼 Isorhythms</button>
+        <button type='button' class='help-tab-btn' id='btnHelpTabAudio' onclick='switchHelpTab("audio")'>🎙️ Audio & Recording</button>
+        <button type='button' class='help-tab-btn' id='btnHelpTabVisuals' onclick='switchHelpTab("visuals")'>🌊 Visuals & Creatures</button>
+        <button type='button' class='help-tab-btn' id='btnHelpTabShortcuts' onclick='switchHelpTab("shortcuts")'>⌨️ Cheat Sheet</button>
+      </div>
+
+      <!-- Help Body Sections -->
+      <div id='helpModalContent' style='flex: 1; overflow-y: auto; padding: 12px 4px 8px; font-size: 13px; line-height: 1.6; color: var(--text-color);'>
+
+        <!-- 1. Quickstart Section -->
+        <div id='helpSecQuickstart' class='help-section' style='display: block;'>
+          <h3 style='color: var(--accent-color); margin-top: 0;'>⚡ Welcome to Lutu Studio Pro (v0.2)</h3>
+          <p><strong>Lutu Studio</strong> is a powerful decoupled Web Audio Digital Audio Workstation (DAW), procedural sound synthesis engine, and visualizer. It can be run completely standalone (offline via <code>file://</code> in Chrome, Firefox, or Safari) or coupled with the Lutu language compiler backend.</p>
+
+          <h4 style='color: #38bdf8; margin: 14px 0 4px;'>🚀 Getting Started in 3 Steps:</h4>
+          <ol style='padding-left: 20px; margin: 6px 0 12px;'>
+            <li><strong>Input Prompts:</strong> Type a synthesizer command into the bottom prompt bar (e.g. <code>eno</code>, <code>fripp</code>, <code>albini</code>, <code>tdream</code>; leading colon optional) or browse the directory by clicking <strong>📋 List Prompts</strong> (or typing <code>list</code>).</li>
+            <li><strong>Enable Audio:</strong> Click the <strong>🔊 A/V</strong> button in the header to open the multi-track studio console. Click <strong>🔊 On</strong> or <strong>🏗️ Build</strong> mode to activate audio.</li>
+            <li><strong>Tweak & Sculpt:</strong> Adjust track volume, tempo/BPM, pitch detune (cents), stereo pan, and open the <strong>12-Module FX Rack</strong> to sculpt your sound in real time.</li>
+          </ol>
+
+          <h4 style='color: #f59e0b; margin: 14px 0 4px;'>🌟 Core Capabilities:</h4>
+          <ul style='padding-left: 20px; margin: 6px 0;'>
+            <li><strong>30+ Built-in Procedural Synthesizers</strong> across 100 seeds (Ambient, Krautrock, Industrial, Berlin School, Avant-Garde).</li>
+            <li><strong>Medieval Isorhythm Engine</strong> with microtonal tuning (<code>p</code>/<code>m</code> cents) and independent volume/velocity cycles.</li>
+            <li><strong>12 Studio FX Modules</strong> (Flanger, Bitcrusher, Ring Mod, Wah, Moog Filter, Tape Saturation, Phaser, Chorus, Vibrato, Tremolo, Distortion, Overdrive) + 5-Band Parametric EQ.</li>
+            <li><strong>Live FX Automation Recording & Replay</strong> with punch-in manual override.</li>
+            <li><strong>Audio Track Import & WSOLA Time-Stretching</strong> with volume gain/reduction (0%-400%).</li>
+            <li><strong>Phosphor Waves Visualizer</strong> with animated creatures (Loch Ness sea monster, Hat Man, Manta Ray, Seagulls).</li>
+          </ul>
+        </div>
+
+        <!-- 2. Mixer & Tracks Section -->
+        <div id='helpSecMixer' class='help-section' style='display: none;'>
+          <h3 style='color: var(--accent-color); margin-top: 0;'>🎛️ Multi-Track Mixer & Track Controls</h3>
+          <p>The A/V Studio console provides real-time mixing, parameter scaling, and routing for all active layers.</p>
+
+          <h4 style='color: #38bdf8; margin: 14px 0 4px;'>🎚️ Horizontal Track Strips:</h4>
+          <ul style='padding-left: 20px; margin: 6px 0;'>
+            <li><strong>Volume (Vol / % volume):</strong> Track output gain (0% to 150% in Absolute mode; relative % multiplier of Master in Relative mode labeled <code>% volume</code>). Adjust via slider, number box, or mousewheel.</li>
+            <li><strong>Pan:</strong> Stereo panning from left (-1.0) to right (+1.0).</li>
+            <li><strong>Speed:</strong> Playback speed multiplier (10% to 800%).</li>
+            <li><strong>Tempo (BPM / % tempo):</strong> Track-specific beat clock (0 to 800 BPM in Absolute mode; relative % multiplier of Master in Relative mode labeled <code>% tempo</code>).</li>
+            <li><strong>Pitch (Cents):</strong> Continuous detune from <code>-2400</code> to <code>+2400</code> cents (&plusmn;2 octaves). 100 cents = 1 semitone.</li>
+            <li><strong>Sync P/T (Pitch/Tempo Sync):</strong> When enabled, pitch and tempo shift proportionally via 2^(cents/1200).</li>
+            <li><strong>Scale Quantization:</strong> Auto, Chromatic, Major, Minor, Dorian, Pentatonic, or Whole Tone.</li>
+            <li><strong>Note Pressure:</strong> Dynamic key strike velocity / note weight (0% to 200%).</li>
+            <li><strong>Track Buttons:</strong>
+              <code>M</code> (Mute/Unmute), <code>S</code> (Solo), <code>Inv</code> (Invert phase), <code>Clone</code> (Duplicate track), <code>Undo</code> (Restore last removed track), <code>×</code> (Remove track).
+            </li>
+          </ul>
+
+          <h4 style='color: #f59e0b; margin: 14px 0 4px;'>🛡️ Rule 177 Muted Track Standard:</h4>
+          <p>Newly added tracks initialize strictly in <strong>MUTE mode</strong> (Volume = 0%, Speed = 0%, BPM = 0). When you click unmute, Lutu Studio automatically restores audible reference defaults (Volume = 80%, Speed = 100%, BPM = 60) so sound begins smoothly without abrupt noise bursts.</p>
+        </div>
+
+        <!-- 3. 12-Module FX Section -->
+        <div id='helpSecFX' class='help-section' style='display: none;'>
+          <h3 style='color: var(--accent-color); margin-top: 0;'>⚡ 12-Module FX Rack & Parametric EQ</h3>
+          <p>Available on both <strong>Master FX</strong> (affecting the entire mix) and individual <strong>Track FX</strong> (dedicated per-track inserts).</p>
+
+          <h4 style='color: #38bdf8; margin: 14px 0 4px;'>🎛️ The 12 Effect Modules:</h4>
+          <table style='width: 100%; border-collapse: collapse; font-size: 12px; margin: 8px 0;'>
+            <thead>
+              <tr style='border-bottom: 1px solid var(--border-color); text-align: left; color: var(--accent-color);'>
+                <th style='padding: 4px 6px;'>Module</th>
+                <th style='padding: 4px 6px;'>Parameters</th>
+                <th style='padding: 4px 6px;'>Description</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><strong>Flanger</strong></td><td>Mix, Rate, Feedback</td><td>Comb-filtering modulation with positive/negative feedback regeneration.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><strong>Bitcrusher</strong></td><td>Bits (2-16), Mix</td><td>Sample bit-depth reduction and harsh digital quantization grit.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><strong>Ring Mod</strong></td><td>Freq (20-2000Hz), Mix</td><td>Multiplies audio by a sine carrier for metallic, bell-like sideband timbres.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><strong>Wah</strong></td><td>Sensitivity, Base Freq, Res</td><td>Dynamic envelope follower bandpass filter with resonant vocal sweep.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><strong>Moog Filter</strong></td><td>Cutoff (20-12000Hz), Res</td><td>Warm 4-pole style ladder lowpass filter with liquid self-oscillating Q.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><strong>Tape Drive</strong></td><td>Drive (0-100%)</td><td>Analog tape saturation with gentle compression and warm third-harmonic bloom.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><strong>Phaser</strong></td><td>Mix, Speed (Hz)</td><td>4-stage allpass filter phase sweeps creating lush swooshing motion.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><strong>Chorus</strong></td><td>Mix, Rate (Hz)</td><td>Detuned delay-line doubling for wide, shimmering stereo chorusing.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><strong>Vibrato</strong></td><td>Depth, Rate (Hz)</td><td>True pitch modulation without dry signal bleed.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><strong>Tremolo</strong></td><td>Depth, Rate (Hz)</td><td>Rhythmic amplitude modulation with variable LFO rate.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><strong>Distortion</strong></td><td>Amount (0-100%)</td><td>Aggressive hard-clipping waveshaping with high-gain crunch.</td></tr>
+              <tr><td><strong>Overdrive</strong></td><td>Amount (0-100%)</td><td>Asymmetric soft-knee tube overdrive with warm dynamic response.</td></tr>
+            </tbody>
+          </table>
+
+          <h4 style='color: #00ff66; margin: 14px 0 4px;'>🟢 Rule 177 Standard:</h4>
+          <p>All 12 modules default to <strong>ON</strong> (illuminated in phosphor green <code>.active</code>) with all effect levels set to <strong>0</strong>. Clicking toggles the effect to OFF (illuminated in distinct red/gray <code>.off</code>) without wiping your slider settings. The <strong>Spring-Loaded Pitch Bend Wheel</strong> automatically returns to zero cents on release.</p>
+          <p><strong>Save / Load Profile:</strong> Export and import complete 12-module rack settings as JSON files from the header buttons.</p>
+        </div>
+
+        <!-- 4. Synthesizers Section -->
+        <div id='helpSecSynths' class='help-section' style='display: none;'>
+          <h3 style='color: var(--accent-color); margin-top: 0;'>🎹 Procedural Synthesizers (30+ Prompts)</h3>
+          <p>Every prompt synthesizes continuous or rhythmic audio algorithmically via the Web Audio API. Leading colons are not required (e.g. <code>eno</code> or <code>:eno</code>). Append any number <strong>1..100</strong> to select a deterministic seed variation (e.g. <code>eno7</code>, <code>fripp42</code>, <code>albini12</code>).</p>
+
+          <div style='display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-top: 8px;'>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px;'>
+              <strong style='color: #38bdf8;'>🌌 Ambient & Prog:</strong>
+              <div style='font-size: 11.5px; margin-top: 4px;'>
+                <code>eno</code> — Brian Eno generative ambient piano/bell chords.<br>
+                <code>fripp</code> — Robert Fripp dual-Revox tape loop delay.<br>
+                <code>mellotron</code> — M400 tape flute, strings & choir.<br>
+                <code>shepard</code> — Infinitely rising/falling Shepard tone.
+              </div>
+            </div>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px;'>
+              <strong style='color: #f59e0b;'>🇩🇪 Krautrock & Berlin School:</strong>
+              <div style='font-size: 11.5px; margin-top: 4px;'>
+                <code>tdream</code> — Tangerine Dream Moog 960 analog sequencer.<br>
+                <code>neu</code> — Neu! motorik Dinger-beat & layered fuzz.<br>
+                <code>autobahn</code> — Kraftwerk analog electronic highway pulse.<br>
+                <code>halleluwah</code> — CAN Jaki Liebezeit hypnotic dub-funk groove.
+              </div>
+            </div>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px;'>
+              <strong style='color: #f43f5e;'>⚡ Industrial & Post-Punk:</strong>
+              <div style='font-size: 11.5px; margin-top: 4px;'>
+                <code>albini</code> — Steve Albini aluminum-neck guitar drone & scrape.<br>
+                <code>kerosene</code> — Big Black tritone drone & TR-606 drum box.<br>
+                <code>passing</code> — Passing Complexion razor-sharp pick scrapes.<br>
+                <code>chrome</code> — Helios Creed acid-fuzz & Damon Edge machine loops.<br>
+                <code>cabaret_voltaire</code> — Early CV Sheffield fuzz & tape cutups.<br>
+                <code>pere_ubu</code> — Pere Ubu & Allen Ravenstine EML synth chirps & groove.<br>
+                <code>neubauten</code> — Einstürzende scrap-metal oil-drum thuds.<br>
+                <code>coil</code> — Coil ritual timpani, bells & octatonic chimes.<br>
+                <code>gristleizer</code> — Throbbing Gristle VCF square chop.
+              </div>
+            </div>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px;'>
+              <strong style='color: #a78bfa;'>📻 Vintage & Avant-Garde:</strong>
+              <div style='font-size: 11.5px; margin-top: 4px;'>
+                <code>ondesmartenot</code> — 1928 Ondes Martenot ribbon glissando.<br>
+                <code>waterphone</code> — Inharmonic bowed bronze rods & water pitch-bend.<br>
+                <code>silver_apples</code> — Simeon dual oscillator electronic oscillation.<br>
+                <code>shortwave</code> — Mysterious numbers station shortwave tuning.<br>
+                <code>drwho</code> — Delia Derbyshire BBC Radiophonic Workshop swoops.<br>
+                <code>moroder</code> — Giorgio Moroder 1977 Munich disco bassline.<br>
+                <code>lee_perry</code> — Black Ark dub tape-spring reverb echo clatter.
+              </div>
+            </div>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px;'>
+              <strong style='color: #4ade80;'>🚨 Sirens, Aircraft & Machinery:</strong>
+              <div style='font-size: 11.5px; margin-top: 4px;'>
+                <code>chrome</code> — Space-punk acid fuzz, feedback & tape collages.<br>
+                <code>siren</code> — Fire engine, fire alarm, ambulance & air raid sirens.<br>
+                <code>helicopter</code> — Chopper blade rotor thwack & turboshaft turbine.<br>
+                <code>washing_machine</code> — Agitation slosh, spin cycle & dishwasher spray.
+              </div>
+            </div>
+          </div>
+
+          <div style='background: rgba(168, 85, 247, 0.08); border: 1px solid rgba(168, 85, 247, 0.35); border-radius: 6px; padding: 10px 12px; margin-top: 10px;'>
+            <strong style='color: #c084fc;'>🗣️ Human Voice 3-Formant Synthesizer (<code>:voice</code> / <code>:formant</code> / <code>:vocal</code> / <code>:vow</code>):</strong>
+            <div style='font-size: 11.5px; margin-top: 5px; line-height: 1.5;'>
+              • <strong>Smooth Vowel Morphing:</strong> Specify vowels <code>a</code>, <code>e</code>, <code>i</code>, <code>o</code>, <code>u</code>, <code>y</code> space-separated or concatenated to morph F1/F2/F3 over each note (e.g. <code>:voice a e i o u</code>, <code>:voice u o a i e</code>, <code>:voice aeiouy</code>).<br>
+              • <strong>Polyphonic Choir Across Registers:</strong> Add <code>bass</code>, <code>tenor</code>, <code>alto</code>, or <code>soprano</code> (e.g. <code>:voice bass u o a</code> + <code>:voice soprano i e a u</code>) in Build mode, unmute &amp; raise BPM/volume, then detune tracks in Track FX (<code>+700¢</code>, <code>+400¢</code>) with staggered BPMs.<br>
+              • <strong>Custom Formants &amp; Mixed Text/Throat-Singing (Inline on <code>:voice</code> / <code>:formant</code>):</strong> Put <code>f1=</code>/<code>f2=</code>/<code>f3=</code>, <code>F1/F2/F3</code> triples, registers, and vowels together on one line—no separate <code>:formant</code> step needed (e.g. <code>:voice bass f1=420 f2=1680 f3=2950</code> or <code>:voice bass 220/620/1650 950/2800/3900 u o a</code>). Stages play in 3 passes: <code>f1=/f2=/f3=</code> first, numeric triples second, then vowels third (use Hz triples like <code>300/870/2240 950/2800/3900 730/1090/2440</code> to interleave vowels between custom formants). <em>Note:</em> Bracketed multi-triple syntax such as <code>:formant [350,1450,2100] [680,1150,3600]</code> is <strong>invalid prompt syntax</strong>.<br>
+              • <strong>FX &amp; Reacto Pairing:</strong> Combine with Track FX Ring Modulator, Phaser/Moog LFOs, Auto-Pan, or pair with <code>:reacto</code> (Voice: <code>vocal_formant</code>) for live reactive vocal counterpoint.
+            </div>
+          </div>
+        </div>
+
+        <!-- 5. Isorhythms Section -->
+        <div id='helpSecIsorhythm' class='help-section' style='display: none;'>
+          <h3 style='color: var(--accent-color); margin-top: 0;'>🎼 Medieval Isorhythms & Microtonality</h3>
+          <p>An isorhythm repeats a melodic sequence (<strong>color</strong>) against a rhythmic duration pattern (<strong>talea</strong>) and an independent volume/velocity cycle.</p>
+
+          <h4 style='color: #38bdf8; margin: 14px 0 4px;'>📝 Command Syntax:</h4>
+          <pre style='background: rgba(0,0,0,0.4); padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border-color); font-size: 12px; margin: 6px 0;'>iso &lt;color_pitches&gt; &lt;talea_durations&gt; [instrument] [tempo] [:velocities:]</pre>
+
+          <h4 style='color: #f59e0b; margin: 14px 0 4px;'>🎵 Pitch & Microtonal Conventions:</h4>
+          <ul style='padding-left: 20px; margin: 6px 0;'>
+            <li>Standard notes: <code>C4</code>, <code>D#4</code>, <code>Eb3</code>, <code>F#5</code>, <code>R</code> (Rest).</li>
+            <li><strong>Microtonal Tuning:</strong> Use <code>p</code> (plus cents) and <code>m</code> (minus cents):
+              <ul style='margin: 4px 0;'>
+                <li><code>A#4m50</code> — 50 cents lower than A#4 (quarter-tone flat).</li>
+                <li><code>C3p25</code> — 25 cents higher than C3 (eighth-tone sharp).</li>
+                <li><code>G4p50</code> — 50 cents higher than G4.</li>
+              </ul>
+            </li>
+          </ul>
+
+          <h4 style='color: #34d399; margin: 14px 0 4px;'>🔊 Independent Velocity Cycle & LCM:</h4>
+          <p>Specify velocities delimited by colons (e.g. <code>:80:60:100:40:</code>). The volume cycle can have a completely independent length from the pitch color and rhythmic talea. The total cycle length is the <strong>LCM (Least Common Multiple)</strong> of the three lengths!</p>
+          <p><em>Example:</em> 5 notes, 4 durations, 3 volumes &rarr; full repetition cycle is <strong>60 steps</strong>!</p>
+
+          <h4 style='color: #a78bfa; margin: 14px 0 4px;'>🎻 Available Instruments:</h4>
+          <p><code>organ</code>, <code>lute</code>, <code>recorder</code>, <code>vielle</code>, <code>crumhorn</code>, <code>shawm</code>, <code>sackbut</code>, <code>hurdygurdy</code>, <code>dulcimer</code>, <code>voice</code>, <code>albini</code>, <code>fripp</code>, <code>mellotron</code>, <code>theremin</code>, <code>moog</code>, <code>ondes</code>, <code>chug</code>, <code>marimba</code>, <strong><code>audio</code></strong> / <strong><code>sample</code></strong> (imported audio sample chromatically pitch-shifted from Middle C / C4 = 261.63 Hz).</p>
+          <p style='font-size: 11.5px; color: #c084fc;'>💡 <strong>Imported Audio Isorhythm Provision:</strong> In the <em>📂 Load Audio</em> modal, configure custom Color & Talea or click <strong>🎼 Import as Isorhythm</strong> to immediately instantiate a chromatic sampler track tuned to Middle C!</p>
+        </div>
+
+        <!-- 6. Audio & Recording Section -->
+        <div id='helpSecAudio' class='help-section' style='display: none;'>
+          <h3 style='color: var(--accent-color); margin-top: 0;'>🎙️ Audio Track Import, WSOLA & Recording</h3>
+
+          <h4 style='color: #38bdf8; margin: 14px 0 4px;'>🎵 Importing Audio Files:</h4>
+          <p>Click <strong>🎵 Load Audio Track</strong> in the A/V Studio header or type <code>:audio &lt;filepath&gt;</code> to import WAV, MP3, FLAC, OGG, or AAC files as independent DAW tracks.</p>
+          <ul style='padding-left: 20px; margin: 6px 0;'>
+            <li><strong>Audio Import Trim Modal:</strong> Select start and end trim boundaries with live audio preview.</li>
+            <li><strong>Speed Adjustment:</strong> 1% to 800% playback speed via granular WSOLA time-stretching.</li>
+            <li><strong>Backward Extraction:</strong> Reverse slice playback toggle.</li>
+            <li><strong>Volume Gain/Reduction:</strong> Scale imported buffer gain from 0% to 400% (default 100% / 0.0 dB).</li>
+          </ul>
+
+          <h4 style='color: #f43f5e; margin: 14px 0 4px;'>⏺️ Audio & FX Recording:</h4>
+          <ul style='padding-left: 20px; margin: 6px 0;'>
+            <li><strong>Record Master Audio:</strong> Click <strong>⏺️ Record</strong> to capture the master mix. On Stop, save a 16-bit / 44.1kHz or 48kHz WAV file.</li>
+            <li><strong>Synchronized FX Recording:</strong> Check <strong>FX Rec All (Sync)</strong> in the Record Audio modal to capture live knob and slider tweaks alongside the audio. Exports both <code>.wav</code> and <code>.fx.json</code> files simultaneously!</li>
+            <li><strong>Replay & Live Punch-In:</strong> Click <strong>▶️ FX Play All</strong> to replay automation. Touching or dragging any slider immediately punches in with live manual override.</li>
+          </ul>
+        </div>
+
+        <!-- 7. Visuals & Creatures Section -->
+        <div id='helpSecVisuals' class='help-section' style='display: none;'>
+          <h3 style='color: var(--accent-color); margin-top: 0;'>🌊 Phosphor Visualizer & Animated Creatures</h3>
+          <p>The background canvas animates North-to-South flowing phosphor particle streaks and water ripples synced to the master BPM and tempo.</p>
+
+          <h4 style='color: #38bdf8; margin: 14px 0 4px;'>🐉 Creature Easter Egg Commands:</h4>
+          <div style='display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-top: 8px;'>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px;'>
+              <strong style='color: #00ff66;'>🐉 Loch Ness Sea Monster (<code>:lochness</code>, <code>:nessie</code>):</strong>
+              <div style='font-size: 11.5px; margin-top: 4px;'>
+                Summons the undulating sea creature swimming horizontally across the water line with 4 articulated serpentine humps, dorsal spines, glowing eye, splashing dive, and water-mist blowhole puffs.
+              </div>
+            </div>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px;'>
+              <strong style='color: #38bdf8;'>🎩 The Floating Hat Man (<code>:hat</code>):</strong>
+              <div style='font-size: 11.5px; margin-top: 4px;'>
+                Spawns the stick figure floating downriver in a glowing neon inner tube with paddling legs, tipping his hollow top hat with escaping sparkling notes as he drifts past the screen center.
+              </div>
+            </div>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px;'>
+              <strong style='color: #a78bfa;'>🛸 Cosmic Manta Ray (<code>:manta</code>, <code>:ray</code>):</strong>
+              <div style='font-size: 11.5px; margin-top: 4px;'>
+                Spawns a graceful bioluminescent deep-sea manta gliding diagonally across the waves with undulating wingtips and a glittering phosphor star wake.
+              </div>
+            </div>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px;'>
+              <strong style='color: #fbbf24;'>🕊️ Coastal Flock (<code>:birds</code>, <code>:seagulls</code>):</strong>
+              <div style='font-size: 11.5px; margin-top: 4px;'>
+                Spawns a soaring flock of silhouetted seabirds banking, wheeling, and skimming across the canvas.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 8. Cheat Sheet Section -->
+        <div id='helpSecShortcuts' class='help-section' style='display: none;'>
+          <h3 style='color: var(--accent-color); margin-top: 0;'>⌨️ Commands & Shortcuts Cheat Sheet</h3>
+
+          <table style='width: 100%; border-collapse: collapse; font-size: 12px; margin: 8px 0;'>
+            <thead>
+              <tr style='border-bottom: 1px solid var(--border-color); text-align: left; color: var(--accent-color);'>
+                <th style='padding: 4px 6px;'>Key / Command</th>
+                <th style='padding: 4px 6px;'>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><code>Enter</code></td><td>Evaluate expression or prompt in prompt bar.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><code>Shift + Enter</code></td><td>Insert newline in prompt bar without evaluating.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><code>Shift-Click 🔊 A/V</code></td><td>Immediately mute / silence all sound output.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><code>Ctrl + Shift + D</code></td><td>Switch to Dark theme.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><code>Ctrl + Shift + L</code></td><td>Switch to Light theme.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><code>Ctrl / Cmd + Z</code></td><td>Undo last removed track (restores as muted).</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><code>Hover + Mousewheel</code></td><td>Step any number box up or down by its step size.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><code>:list</code></td><td>Open Special Prompts Directory & Favorites modal.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><code>:audio &lt;path&gt;</code></td><td>Load a local WAV/MP3/FLAC file as a track.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><code>:clean</code> / <code>:clean master</code></td><td>Turn all 12 FX modules OFF without losing slider levels.</td></tr>
+              <tr style='border-bottom: 1px solid rgba(255,255,255,0.05);'><td><code>:reset</code> / <code>:reset master</code></td><td>Turn all 12 FX modules ON and zero all levels.</td></tr>
+              <tr><td><code>:lochness</code>, <code>:hat</code>, <code>:manta</code>, <code>:birds</code></td><td>Spawn animated creatures in the visualizer.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <div id='xModal' class='modal-overlay' onclick='onModalOverlayClick(event, "xModal")'>
+    <div class='modal-card' onclick='event.stopPropagation()'>
+      <div class='modal-header'>
+        <div class='modal-title'>⚡ Formal Variable X & Polynomial Studio</div>
+        <button onclick='closeXModal()'>✕ Close</button>
+      </div>
+      <div class='form-group'>
+        <label class='form-label'>Hyperoperation Level:</label>
+        <select id='xyHO' class='form-select' onchange='updateXyPreview()'>
+          <option value='1'>1 (e) - Addition / Constant (X +)</option>
+          <option value='2'>2 (u) - Multiplication / Linear (X ×)</option>
+          <option value='3' selected>3 (a) - Exponentiation / Power (X^)</option>
+          <option value='4'>4 (i) - Tetration (X ↑↑)</option>
+          <option value='5'>5 (o) - Pentation (X ↑↑↑)</option>
+          <option value='6'>6 (E) - Hexation (X ↑↑↑↑)</option>
+          <option value='7'>7 (U) - Heptation (X ↑⁵)</option>
+          <option value='8'>8 (A) - Octation (X ↑⁶)</option>
+          <option value='9'>9 (I) - Ennation (X ↑⁷)</option>
+          <option value='10'>10 (O) - Decation (X ↑⁸)</option>
+        </select>
+      </div>
+      <div class='form-group'>
+        <label class='form-label'>Exponent / Value (e):</label>
+        <select id='xyPower' class='form-select' onchange='updateXyPreview()'>
+          <option value='1'>1 (e)</option>
+          <option value='2' selected>2 (u)</option>
+          <option value='3'>3 (a)</option>
+          <option value='4'>4 (i)</option>
+          <option value='5'>5 (o)</option>
+          <option value='6'>6 (E)</option>
+          <option value='7'>7 (U)</option>
+          <option value='8'>8 (A)</option>
+          <option value='9'>9 (I)</option>
+          <option value='10'>10 (O)</option>
+        </select>
+      </div>
+      <div class='form-group'>
+        <label class='form-label'>Coefficient (Multiplier):</label>
+        <select id='xyCoeff' class='form-select' onchange='updateXyPreview()'>
+          <option value='1'>1 (no multiplier)</option>
+          <option value='2'>2 (u)</option>
+          <option value='3'>3 (a)</option>
+          <option value='4'>4 (i)</option>
+          <option value='5'>5 (o)</option>
+          <option value='6'>6 (E)</option>
+          <option value='7'>7 (U)</option>
+          <option value='8'>8 (A)</option>
+          <option value='9'>9 (I)</option>
+          <option value='10'>10 (O)</option>
+        </select>
+      </div>
+      <div class='live-preview-box'>
+        <div>
+          <div style='font-size: 11px; color: var(--text-muted);'>Math: <span id='xyMathPreview' style='color: var(--cat-x-text); font-weight: 700;'>X²</span></div>
+        </div>
+        <button onclick='insertXyCustom()'>+ Insert Token</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Legion Studio Modal -->
+  <div id='legionModal' class='modal-overlay' onclick='onModalOverlayClick(event, "legionModal")'>
+    <div class='modal-card' onclick='event.stopPropagation()'>
+      <div class='modal-header'>
+        <div class='modal-title'>⚔️ Legion & Array Notation Studio</div>
+        <button onclick='closeLegionModal()'>✕ Close</button>
+      </div>
+      <div class='form-group'>
+        <label class='form-label'>Operator Family:</label>
+        <select id='legionFamily' class='form-select' onchange='updateLegionPreview()'>
+          <option value='ly'>ly - Legion Operator (&)</option>
+          <option value='dy'>dy - Dimensional Separator</option>
+          <option value='ny'>ny - Legion Count Operator</option>
+          <option value='ry'>ry - Dimensional Separator Count</option>
+          <option value='cy'>cy - BAN Dimensional Separator (n)</option>
+          <option value='cY'>cY - BAN Hyperseparator / Geometric Shape</option>
+          <option value='by'>by - BEAF Array</option>
+          <option value='jy'>jy - Graham Array</option>
+        </select>
+      </div>
+      <div class='form-group' id='legionLevelGroup'>
+        <label class='form-label'>Level (1..10):</label>
+        <select id='legionLevel' class='form-select' onchange='updateLegionPreview()'>
+          <option value='1'>1 (e / base)</option>
+          <option value='2'>2 (u)</option>
+          <option value='3'>3 (a)</option>
+          <option value='4'>4 (i)</option>
+          <option value='5'>5 (o)</option>
+          <option value='6'>6 (E)</option>
+          <option value='7'>7 (U)</option>
+          <option value='8'>8 (A)</option>
+          <option value='9'>9 (I)</option>
+          <option value='10'>10 (O)</option>
+        </select>
+      </div>
+      <div class='form-group' id='legionCountGroup'>
+        <label class='form-label'>Count (1..10):</label>
+        <select id='legionCount' class='form-select' onchange='updateLegionPreview()'>
+          <option value='1'>1 (e / single)</option>
+          <option value='2'>2 (u)</option>
+          <option value='3'>3 (a)</option>
+          <option value='4'>4 (i)</option>
+          <option value='5'>5 (o)</option>
+          <option value='6'>6 (E)</option>
+          <option value='7'>7 (U)</option>
+          <option value='8'>8 (A)</option>
+          <option value='9'>9 (I)</option>
+          <option value='10'>10 (O)</option>
+        </select>
+      </div>
+      <div class='live-preview-box'>
+        <div>
+          <div style='font-size: 11px; color: var(--text-muted);'>Math: <span id='legionMathPreview' style='color: var(--cat-legion-text); font-weight: 700;'>&</span></div>
+        </div>
+        <button onclick='insertLegionCustom()'>+ Insert Token</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Variables & Scope Studio Modal -->
+  <div id='varModal' class='modal-overlay' onclick='onModalOverlayClick(event, "varModal")'>
+    <div class='modal-card' onclick='event.stopPropagation()'>
+      <div class='modal-header'>
+        <div class='modal-title'>🌿 Variables & Scope Studio</div>
+        <button onclick='closeVarModal()'>✕ Close</button>
+      </div>
+      <div style='font-size: 13px; line-height: 1.6;'>
+        <p>Select a variable or scope delimiter to insert:</p>
+          <button onclick='insertVarToken("ga")'>ga (Variable g / Sigma)</button>
+          <button onclick='insertVarToken("gO")'>gO (Get Last Variable Set)</button>
+          <button onclick='insertVarToken("to")'>to (Open Sub-expression)</button>
+          <button onclick='insertVarToken("te")'>te (Close Sub-expression)</button>
+          <button onclick='insertVarToken("ha")'>ha (Identity / 1)</button>
+          <button onclick='insertVarToken("ra")'>ra (Reference Figure)</button>
+        </div>
+      </div>
+    </div>
+
+  <!-- 1. Save Studio Settings Modal (z-index: 2000) -->
+  <div id='saveProjectModal' class='modal-overlay' style='z-index: 2000;' onclick='onModalOverlayClick(event, "saveProjectModal")'>
+    <div class='modal-card' style='max-width: 440px; background: #070b0e; border: 1px solid var(--accent-color); box-shadow: 0 0 40px rgba(0,0,0,0.9);' onclick='event.stopPropagation()'>
+      <div class='modal-header' style='display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;'>
+        <div class='modal-title' style='color: var(--accent-color); font-size: 15px; font-weight: 700;'>💾 Save Studio Settings</div>
+        <button onclick='closeSaveProjectModal()' style='padding: 3px 10px; font-size: 12px; font-weight: 700; background: transparent; border: 1px solid var(--border-color); color: var(--text-color); border-radius: 4px; cursor: pointer;'>✕</button>
+      </div>
+      <div style='display: flex; flex-direction: column; gap: 12px; margin-top: 12px;'>
+        <div>
+          <label for='saveProjectNameInput' style='font-size: 12px; font-weight: 700; color: var(--accent-color); display: block; margin-bottom: 6px;'>Settings File Name:</label>
+          <input type='text' id='saveProjectNameInput' class='form-select' value='lutu_studio_settings' style='width: 100%; font-size: 13px; padding: 8px 10px; background: rgba(0,0,0,0.5); border: 1px solid var(--accent-color); border-radius: 4px; color: #ffffff;' placeholder='Enter filename...' onkeydown='if(event.key==="Enter") confirmSaveProject()'>
+        </div>
+        <div style='font-size: 11px; color: var(--text-muted); line-height: 1.4;'>
+          Exports active song layers, master FX, and mixer settings into a <code>.json</code> settings file saved to your Downloads directory.
+        </div>
+        <div style='display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px;'>
+          <button type='button' onclick='closeSaveProjectModal()' style='padding: 6px 14px; font-size: 12px; background: transparent; border: 1px solid var(--border-color); border-radius: 4px; color: var(--text-color); cursor: pointer;'>Cancel</button>
+          <button type='button' class='eval-btn' onclick='confirmSaveProject()' style='padding: 6px 18px; font-size: 12px; font-weight: 700; background: var(--accent-color); color: #000; border: none; border-radius: 4px; cursor: pointer;'>💾 Download Settings JSON</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1b. Audio Record Prompt Modal (z-index: 2000) -->
+  <div id='recordAudioPromptModal' class='modal-overlay' style='z-index: 2000;' onclick='onModalOverlayClick(event, "recordAudioPromptModal")'>
+    <div class='modal-card' style='max-width: 440px; background: #070b0e; border: 1px solid #ff5555; box-shadow: 0 0 40px rgba(0,0,0,0.9);' onclick='event.stopPropagation()'>
+      <div class='modal-header' style='display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;'>
+        <div class='modal-title' style='color: #ff5555; font-size: 15px; font-weight: 700;'>⏺️ Record Studio Audio</div>
+        <button onclick='closeRecordPromptModal()' style='padding: 3px 10px; font-size: 12px; font-weight: 700; background: transparent; border: 1px solid var(--border-color); color: var(--text-color); border-radius: 4px; cursor: pointer;'>✕</button>
+      </div>
+      <div style='display: flex; flex-direction: column; gap: 12px; margin-top: 12px;'>
+        <div>
+          <label for='recordAudioFilenameInput' style='font-size: 12px; font-weight: 700; color: #ff5555; display: block; margin-bottom: 6px;'>Recording File Name:</label>
+          <input type='text' id='recordAudioFilenameInput' class='form-select' value='lutu_ambient_track' style='width: 100%; font-size: 13px; padding: 8px 10px; background: rgba(0,0,0,0.5); border: 1px solid #ff5555; border-radius: 4px; color: #ffffff;' placeholder='Enter recording filename...' onkeydown='if(event.key==="Enter") startAudioRecordingConfirmed()'>
+        </div>
+        <div style='display: grid; grid-template-columns: 1fr 1fr; gap: 12px; background: rgba(255,85,85,0.06); border: 1px solid rgba(255,85,85,0.25); border-radius: 6px; padding: 8px 10px;'>
+          <div>
+            <label for='recordFadeInInput' style='font-size: 11px; font-weight: 700; color: #ff9999; display: block; margin-bottom: 4px;'>Fade In (seconds):</label>
+            <div style='display: flex; align-items: center; gap: 6px;'>
+              <input type='number' id='recordFadeInInput' class='modal-num-input' min='0' max='60' step='0.5' value='5' style='min-width: 50px !important; width: 56px !important; text-align: center;'>
+              <span style='font-size: 11px; color: var(--text-muted);'>sec</span>
+            </div>
+          </div>
+          <div>
+            <label for='recordFadeOutInput' style='font-size: 11px; font-weight: 700; color: #ff9999; display: block; margin-bottom: 4px;'>Fade Out (seconds):</label>
+            <div style='display: flex; align-items: center; gap: 6px;'>
+              <input type='number' id='recordFadeOutInput' class='modal-num-input' min='0' max='60' step='0.5' value='5' style='min-width: 50px !important; width: 56px !important; text-align: center;'>
+              <span style='font-size: 11px; color: var(--text-muted);'>sec</span>
+            </div>
+          </div>
+        </div>
+        <div style='display: flex; align-items: center; gap: 8px; background: rgba(0,255,102,0.06); border: 1px solid rgba(0,255,102,0.25); border-radius: 6px; padding: 7px 10px;'>
+          <input type='checkbox' id='recordIndividualTracksCheck' style='accent-color: var(--accent-color); width: 16px; height: 16px; cursor: pointer;'>
+          <label for='recordIndividualTracksCheck' style='font-size: 11.5px; font-weight: 700; color: #fff; cursor: pointer; user-select: none;'>
+            Record each track individually (stems)
+          </label>
+        </div>
+        <div style='display: flex; align-items: center; gap: 8px; background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.3); border-radius: 6px; padding: 7px 10px;'>
+          <input type='checkbox' id='recordFxAllCheck' checked style='accent-color: #38bdf8; width: 16px; height: 16px; cursor: pointer;'>
+          <label for='recordFxAllCheck' style='font-size: 11.5px; font-weight: 700; color: #38bdf8; cursor: pointer; user-select: none;'>
+            FX Rec All (Synchronize real-time FX & slider automation)
+          </label>
+        </div>
+        <div style='display: flex; align-items: center; gap: 8px; background: rgba(250,204,21,0.08); border: 1px solid rgba(250,204,21,0.3); border-radius: 6px; padding: 7px 10px;'>
+          <input type='checkbox' id='recordSaveSettingsCheck' checked style='accent-color: #facc15; width: 16px; height: 16px; cursor: pointer;'>
+          <label for='recordSaveSettingsCheck' style='font-size: 11.5px; font-weight: 700; color: #facc15; cursor: pointer; user-select: none;'>
+            💾 Save Settings JSON by default with audio
+          </label>
+        </div>
+        <div style='font-size: 11px; color: var(--text-muted); line-height: 1.4;'>
+          Captures high-fidelity 16-bit 44.1kHz stereo PCM audio in WAV format with automatic soundtrack Fade In & Out envelopes.
+        </div>
+        <div style='display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px;'>
+          <button type='button' onclick='closeRecordPromptModal()' style='padding: 6px 14px; font-size: 12px; background: transparent; border: 1px solid var(--border-color); border-radius: 4px; color: var(--text-color); cursor: pointer;'>Cancel</button>
+          <button type='button' class='eval-btn' onclick='startAudioRecordingConfirmed()' style='padding: 6px 18px; font-size: 12px; font-weight: 700; background: #ff5555; color: #fff; border: none; border-radius: 4px; cursor: pointer;'>⏺️ Start Recording</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1c. Recording Saved Pop-Up Modal (z-index: 2100) -->
+  <div id='recordSavedModal' class='modal-overlay' style='z-index: 2100;' onclick='onModalOverlayClick(event, "recordSavedModal")'>
+    <div class='modal-card' style='max-width: 420px; background: #070b0e; border: 1px solid var(--accent-color); box-shadow: 0 0 40px rgba(0,0,0,0.9); text-align: center;' onclick='event.stopPropagation()'>
+      <div style='font-size: 32px; margin-bottom: 6px;'>🎉</div>
+      <div style='font-size: 16px; font-weight: 800; color: var(--accent-color); margin-bottom: 8px;'>Audio Recording Saved</div>
+      <div id='recordSavedFilenameText' style='font-size: 13px; font-weight: 700; color: #ffffff; background: rgba(0,255,102,0.1); border: 1px solid var(--accent-color); border-radius: 4px; padding: 8px; margin: 8px 0; word-break: break-all;'>lutu_ambient_track.wav</div>
+      <div style='font-size: 11px; color: var(--text-muted); margin-bottom: 14px;'>File has been downloaded to your system's Downloads folder.</div>
+      <button type='button' class='eval-btn' onclick='closeRecordSavedModal()' style='padding: 6px 20px; font-size: 12px; font-weight: 700; background: var(--accent-color); color: #000; border: none; border-radius: 4px; cursor: pointer;'>Done</button>
+    </div>
+  </div>
+
+  <!-- 1c2. Dedicated FX Load All Modal with Starting Timestamp Offset (z-index: 2150) -->
+  <div id='fxLoadModal' class='modal-overlay' style='z-index: 2150;' onclick='onModalOverlayClick(event, "fxLoadModal")'>
+    <div class='modal-card' style='max-width: 440px; background: #070b0e; border: 1px solid #38bdf8; box-shadow: 0 0 40px rgba(0,0,0,0.9);' onclick='event.stopPropagation()'>
+      <div class='modal-header' style='display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;'>
+        <div class='modal-title' style='color: #38bdf8; font-size: 15px; font-weight: 700;'>📂 FX Load All — Automation Setup</div>
+        <button onclick='closeFxLoadModal()' style='padding: 3px 10px; font-size: 12px; font-weight: 700; background: transparent; border: 1px solid var(--border-color); color: var(--text-color); border-radius: 4px; cursor: pointer;'>✕</button>
+      </div>
+      <div style='display: flex; flex-direction: column; gap: 12px; margin-top: 12px;'>
+        <div>
+          <label style='font-size: 11.5px; font-weight: 700; color: #38bdf8; display: block; margin-bottom: 6px;'>Select FX Automation JSON File:</label>
+          <div style='display: flex; gap: 8px; align-items: center;'>
+            <button type='button' onclick='document.getElementById("fxAutomationFileInput").click()' class='eval-btn' style='padding: 5px 12px; font-size: 11px; font-weight: 700; background: #38bdf8; color: #000; border: none; border-radius: 4px; cursor: pointer;'>Choose File...</button>
+            <span id='fxLoadedFileNameText' style='font-size: 11px; color: var(--text-muted); font-family: monospace;'>No file chosen</span>
+          </div>
+        </div>
+        <div style='background: rgba(56,189,248,0.06); border: 1px solid rgba(56,189,248,0.25); border-radius: 6px; padding: 10px;'>
+          <label for='fxStartTimestampInput' style='font-size: 11.5px; font-weight: 700; color: #38bdf8; display: block; margin-bottom: 4px;'>Starting Timestamp (seconds):</label>
+          <div style='display: flex; align-items: center; gap: 8px; margin-bottom: 8px;'>
+            <input type='number' id='fxStartTimestampInput' class='modal-num-input' min='0' step='0.1' value='0.0' style='min-width: 60px !important; width: 70px !important; text-align: center; font-size: 12px; font-weight: 700; color: #38bdf8;'>
+            <span style='font-size: 11px; color: var(--text-muted);'>sec</span>
+          </div>
+          <div style='display: flex; flex-direction: column; gap: 6px;'>
+            <label style='display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-color); cursor: pointer;'>
+              <input type='radio' name='fxLoadOffsetMode' value='offset' checked style='accent-color: #38bdf8;'>
+              <span>Offset events by +X sec (shift timeline)</span>
+            </label>
+            <label style='display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-color); cursor: pointer;'>
+              <input type='radio' name='fxLoadOffsetMode' value='cue' style='accent-color: #38bdf8;'>
+              <span>Cue playback at X sec (skip earlier events)</span>
+            </label>
+          </div>
+        </div>
+        <div id='fxLoadedFileSummary' style='font-size: 11px; color: var(--text-muted); line-height: 1.4; min-height: 18px;'>
+          Select an automation JSON file to view event count and duration.
+        </div>
+        <div style='display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px;'>
+          <button type='button' onclick='closeFxLoadModal()' style='padding: 6px 14px; font-size: 12px; background: transparent; border: 1px solid var(--border-color); border-radius: 4px; color: var(--text-color); cursor: pointer;'>Cancel</button>
+          <button type='button' id='btnConfirmFxLoad' onclick='confirmApplyLoadedFxAutomation()' disabled style='padding: 6px 18px; font-size: 12px; font-weight: 700; background: #38bdf8; color: #000; border: none; border-radius: 4px; cursor: pointer; opacity: 0.5;'>📂 Apply Automation</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1d. Audio Import Trim & Region Modal (z-index: 2200) — Exit only via upper-right X -->
+  <div id='audioImportTrimModal' class='modal-overlay' style='z-index: 2200;'>
+    <div class='modal-card' style='max-width: 960px; width: 95vw; max-height: 92vh; overflow-y: auto; background: #070b0e; border: 1px solid #f472b6; box-shadow: 0 0 45px rgba(244,114,182,0.3); border-radius: 8px; padding: 12px 16px;' onclick='event.stopPropagation()'>
+      <div class='modal-header' style='display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(244,114,182,0.3); padding-bottom: 6px;'>
+        <div class='modal-title' style='color: #f472b6; font-size: 14px; font-weight: 800; display: flex; align-items: center; gap: 6px;'>
+          <span>✂️ Import Audio Track & Trim Slice</span>
+        </div>
+        <button type='button' onclick='closeAudioImportTrimModal()' style='padding: 2px 8px; font-size: 11px; font-weight: 700; background: transparent; border: 1px solid var(--border-color); color: var(--text-color); border-radius: 4px; cursor: pointer;' title='Cancel and close'>✕</button>
+      </div>
+      <div style='display: flex; flex-direction: column; gap: 7px; margin-top: 8px;'>
+        <!-- Track Details Banner -->
+        <div style='background: rgba(244,114,182,0.08); border: 1px solid rgba(244,114,182,0.25); border-radius: 6px; padding: 5px 10px;'>
+          <div style='font-size: 12.5px; font-weight: 800; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;' id='audioImportFileName'>Audio Track</div>
+          <div style='font-size: 10.5px; color: var(--text-muted); margin-top: 1px;' id='audioImportTrackStats'>Length: 0.000s • Sample Rate: 44.1 kHz</div>
+        </div>
+
+        <!-- Visual Slice Range Bar -->
+        <div>
+          <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;'>
+            <span style='font-size: 10.5px; font-weight: 700; color: var(--text-color);'>Trim Region Overview:</span>
+            <span id='audioImportVisualSliceLabel' style='font-size: 10px; color: #38bdf8; font-family: monospace;'>0.000s – 0.000s</span>
+          </div>
+          <div id='audioTrimVisualTrackBar' style='position: relative; width: 100%; height: 16px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); border-radius: 4px; overflow: hidden;'>
+            <div id='audioTrimVisualRangeBar' style='position: absolute; top: 0; bottom: 0; left: 0%; width: 100%; background: linear-gradient(90deg, #ec4899, #8b5cf6); opacity: 0.85; border-radius: 3px;'></div>
+          </div>
+          <div style='display: flex; justify-content: space-between; font-size: 9px; color: var(--text-muted); margin-top: 1px;'>
+            <span>0.000s</span>
+            <span id='audioImportTotalDurationLabel'>0.000s</span>
+          </div>
+        </div>
+
+        <!-- Millisecond-Accurate Boundary Controls (3 Columns) -->
+        <div style='display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; padding: 7px 10px;'>
+          <div>
+            <label for='audioImportStartInput' style='font-size: 10.5px; font-weight: 700; color: #38bdf8; display: block; margin-bottom: 2px;'>Start Time (sec):</label>
+            <input type='text' inputmode='decimal' id='audioImportStartInput' value='0.000' class='audio-slice-input' style='min-width: 90px; width: 100%; box-sizing: border-box; font-size: 12px; font-weight: 700; font-family: monospace; color: #38bdf8; padding: 4px 6px; text-align: left;' oninput='handleAudioTrimInputChange("start", false)' onchange='handleAudioTrimInputChange("start", true)' onblur='handleAudioTrimInputChange("start", true)'>
+            <div id='audioImportStartFmt' style='font-size: 9px; color: var(--text-muted); margin-top: 2px; font-family: monospace;'>00:00.000</div>
+          </div>
+          <div>
+            <label for='audioImportEndInput' style='font-size: 10.5px; font-weight: 700; color: #38bdf8; display: block; margin-bottom: 2px;'>End Time (sec):</label>
+            <input type='text' inputmode='decimal' id='audioImportEndInput' value='0.000' class='audio-slice-input' style='min-width: 90px; width: 100%; box-sizing: border-box; font-size: 12px; font-weight: 700; font-family: monospace; color: #38bdf8; padding: 4px 6px; text-align: left;' oninput='handleAudioTrimInputChange("end", false)' onchange='handleAudioTrimInputChange("end", true)' onblur='handleAudioTrimInputChange("end", true)'>
+            <div id='audioImportEndFmt' style='font-size: 9px; color: var(--text-muted); margin-top: 2px; font-family: monospace;'>00:00.000</div>
+          </div>
+          <div>
+            <label for='audioImportDurationInput' style='font-size: 10.5px; font-weight: 700; color: #f472b6; display: block; margin-bottom: 2px;'>Duration (sec):</label>
+            <input type='text' inputmode='decimal' id='audioImportDurationInput' value='0.000' class='audio-slice-input slice-dur' style='min-width: 90px; width: 100%; box-sizing: border-box; font-size: 12px; font-weight: 700; font-family: monospace; color: #f472b6; padding: 4px 6px; text-align: left;' oninput='handleAudioTrimInputChange("dur", false)' onchange='handleAudioTrimInputChange("dur", true)' onblur='handleAudioTrimInputChange("dur", true)'>
+            <div id='audioImportDurFmt' style='font-size: 9px; color: var(--text-muted); margin-top: 2px; font-family: monospace;'>00:00.000</div>
+          </div>
+        </div>
+
+        <!-- Boundary Verification Status Message -->
+        <div id='audioImportValidationStatus' style='font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 4px; background: rgba(52,211,153,0.1); border: 1px solid #34d399; color: #34d399;'>
+          ✓ Valid track slice boundaries
+        </div>
+
+        <!-- Quick Boundary Presets -->
+        <div style='display: flex; gap: 4px; align-items: center; flex-wrap: wrap;'>
+          <span style='font-size: 10px; color: var(--text-muted);'>Presets:</span>
+          <button type='button' onclick='setAudioTrimPreset("full")' title='Full Track' style='padding: 2px 6px; font-size: 9.5px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>Full</button>
+          <button type='button' onclick='setAudioTrimPreset("first15")' title='First 15s' style='padding: 2px 6px; font-size: 9.5px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>15s</button>
+          <button type='button' onclick='setAudioTrimPreset("first30")' title='First 30s' style='padding: 2px 6px; font-size: 9.5px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>30s</button>
+          <button type='button' onclick='setAudioTrimPreset("first60")' title='First 60s' style='padding: 2px 6px; font-size: 9.5px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>60s</button>
+        </div>
+
+        <!-- Audio Import Speed Control (1% to 800%, Default 100%) -->
+        <div style='background: rgba(0,0,0,0.4); border: 1px solid rgba(244,114,182,0.25); border-radius: 6px; padding: 5px 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;'>
+          <div style='display: flex; align-items: center; gap: 6px;'>
+            <span style='font-size: 10.5px; font-weight: 700; color: #f472b6;'>⚡ Speed:</span>
+            <input type='range' id='audioImportSpeedSlider' min='1' max='800' step='1' value='100' style='width: 95px; accent-color: #f472b6; cursor: pointer;' oninput='updateAudioImportSpeed(this.value, "slider")'>
+            <div style='display: flex; align-items: center; gap: 2px;'>
+              <input type='number' id='audioImportSpeedInput' min='1' max='800' step='1' value='100' class='modal-num-input' style='width: 44px; font-size: 10.5px; font-weight: 700; color: #f472b6; text-align: center; padding: 2px 3px;' oninput='updateAudioImportSpeed(this.value, "input")' onchange='updateAudioImportSpeed(this.value, "input")'>
+              <span style='font-size: 10px; color: var(--text-muted); font-weight: 700;'>%</span>
+            </div>
+            <span id='audioImportSpeedMultiplierLabel' style='font-size: 9.5px; color: var(--text-muted); font-family: monospace;'>(1.0x)</span>
+          </div>
+          <div style='display: flex; gap: 3px; align-items: center; flex-wrap: wrap;'>
+            <span style='font-size: 9px; color: var(--text-muted);'>Presets:</span>
+            <button type='button' class='audio-import-speed-preset-btn' data-preset='25' onclick='setAudioImportSpeedPreset(25)' style='padding: 2px 4px; font-size: 9px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>25%</button>
+            <button type='button' class='audio-import-speed-preset-btn' data-preset='50' onclick='setAudioImportSpeedPreset(50)' style='padding: 2px 4px; font-size: 9px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>50%</button>
+            <button type='button' class='audio-import-speed-preset-btn active' data-preset='100' onclick='setAudioImportSpeedPreset(100)' style='padding: 2px 4px; font-size: 9px; background: rgba(244,114,182,0.2); border: 1px solid #f472b6; border-radius: 3px; color: #f472b6; font-weight: 700; cursor: pointer;'>100%</button>
+            <button type='button' class='audio-import-speed-preset-btn' data-preset='150' onclick='setAudioImportSpeedPreset(150)' style='padding: 2px 4px; font-size: 9px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>150%</button>
+            <button type='button' class='audio-import-speed-preset-btn' data-preset='200' onclick='setAudioImportSpeedPreset(200)' style='padding: 2px 4px; font-size: 9px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>200%</button>
+            <button type='button' class='audio-import-speed-preset-btn' data-preset='400' onclick='setAudioImportSpeedPreset(400)' style='padding: 2px 4px; font-size: 9px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>400%</button>
+            <button type='button' class='audio-import-speed-preset-btn' data-preset='800' onclick='setAudioImportSpeedPreset(800)' style='padding: 2px 4px; font-size: 9px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>800%</button>
+          </div>
+        </div>
+
+        <!-- Audio Import Volume Gain / Reduction Control (0% to 400%, Default 100%) -->
+        <div style='background: rgba(0,0,0,0.4); border: 1px solid rgba(56,189,248,0.25); border-radius: 6px; padding: 5px 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;'>
+          <div style='display: flex; align-items: center; gap: 6px;'>
+            <span style='font-size: 10.5px; font-weight: 700; color: #38bdf8;'>🔊 Volume:</span>
+            <input type='range' id='audioImportVolumeSlider' min='0' max='400' step='1' value='100' style='width: 95px; accent-color: #38bdf8; cursor: pointer;' oninput='updateAudioImportVolume(this.value, "slider")'>
+            <div style='display: flex; align-items: center; gap: 2px;'>
+              <input type='number' id='audioImportVolumeInput' min='0' max='400' step='1' value='100' class='modal-num-input' style='width: 44px; font-size: 10.5px; font-weight: 700; color: #38bdf8; text-align: center; padding: 2px 3px;' oninput='updateAudioImportVolume(this.value, "input")' onchange='updateAudioImportVolume(this.value, "input")'>
+              <span style='font-size: 10px; color: var(--text-muted); font-weight: 700;'>%</span>
+            </div>
+            <span id='audioImportVolumeDbLabel' style='font-size: 9.5px; color: var(--text-muted); font-family: monospace;'>(0.0 dB • 1.00x)</span>
+          </div>
+          <div style='display: flex; gap: 3px; align-items: center; flex-wrap: wrap;'>
+            <span style='font-size: 9px; color: var(--text-muted);'>Presets:</span>
+            <button type='button' class='audio-import-volume-preset-btn' data-preset='25' onclick='setAudioImportVolumePreset(25)' title='25% (-12 dB)' style='padding: 2px 4px; font-size: 9px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>25%</button>
+            <button type='button' class='audio-import-volume-preset-btn' data-preset='50' onclick='setAudioImportVolumePreset(50)' title='50% (-6 dB)' style='padding: 2px 4px; font-size: 9px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>50%</button>
+            <button type='button' class='audio-import-volume-preset-btn' data-preset='75' onclick='setAudioImportVolumePreset(75)' title='75% (-2.5 dB)' style='padding: 2px 4px; font-size: 9px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>75%</button>
+            <button type='button' class='audio-import-volume-preset-btn active' data-preset='100' onclick='setAudioImportVolumePreset(100)' title='100% (0 dB)' style='padding: 2px 4px; font-size: 9px; background: rgba(56,189,248,0.2); border: 1px solid #38bdf8; border-radius: 3px; color: #38bdf8; font-weight: 700; cursor: pointer;'>100%</button>
+            <button type='button' class='audio-import-volume-preset-btn' data-preset='150' onclick='setAudioImportVolumePreset(150)' title='150% (+3.5 dB)' style='padding: 2px 4px; font-size: 9px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>150%</button>
+            <button type='button' class='audio-import-volume-preset-btn' data-preset='200' onclick='setAudioImportVolumePreset(200)' title='200% (+6 dB)' style='padding: 2px 4px; font-size: 9px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>200%</button>
+            <button type='button' class='audio-import-volume-preset-btn' data-preset='400' onclick='setAudioImportVolumePreset(400)' title='400% (+12 dB)' style='padding: 2px 4px; font-size: 9px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>400%</button>
+          </div>
+        </div>
+
+        <!-- Isorhythm Sampler Provision (Middle C / C4 Standard) -->
+        <div style='background: rgba(168,85,247,0.08); border: 1px solid rgba(168,85,247,0.3); border-radius: 6px; padding: 6px 10px; margin-top: 1px;'>
+          <div style='display: flex; justify-content: space-between; align-items: center; cursor: pointer;' onclick='toggleAudioImportIsoSection()'>
+            <div style='display: flex; align-items: center; gap: 6px;'>
+              <span style='font-size: 11px; font-weight: 800; color: #c084fc;'>🎼 Isorhythm Sampler Mode (Middle C / C4 = 261.63 Hz):</span>
+            </div>
+            <label style='display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 700; color: #c084fc; cursor: pointer; user-select: none;' onclick='event.stopPropagation()'>
+              <input type='checkbox' id='chkAudioImportAsIso' style='cursor: pointer;' onchange='onAudioImportAsIsoChanged()'> Enable Isorhythm Track
+            </label>
+          </div>
+          <div id='audioImportIsoDetails' style='display: none; margin-top: 8px; border-top: 1px solid rgba(168,85,247,0.2); padding-top: 8px;'>
+            <div style='display: flex; flex-direction: column; gap: 10px; width: 100%;'>
+              <div style='width: 100%; min-width: 0;'>
+                <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;'>
+                  <label for='audioImportIsoColor' style='font-size: 11px; font-weight: 700; color: #c084fc;'>Color (Enter Pitches / Melody):</label>
+                  <span id='audioImportIsoColorLength' style='font-size: 10px; font-weight: 700; color: #c084fc;' title='Number of melody notes'>5 notes</span>
+                </div>
+                <textarea id='audioImportIsoColor' rows='2' class='iso-text-input iso-color-input' placeholder='Enter pitches, e.g. C4 D4 E4 G4 A4' oninput='updateAudioImportIsoCounts()'>C4 D4 E4 G4 A4</textarea>
+              </div>
+              <div style='display: grid; grid-template-columns: minmax(0, 1fr) 115px; gap: 12px; align-items: start; width: 100%;'>
+                <div style='width: 100%; min-width: 0;'>
+                  <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;'>
+                    <label for='audioImportIsoTalea' style='font-size: 11px; font-weight: 700; color: #38bdf8;'>Talea (16ths):</label>
+                    <span id='audioImportIsoTaleaLength' style='font-size: 10px; font-weight: 700; color: #38bdf8;' title='Number of duration steps'>4 steps</span>
+                  </div>
+                  <textarea id='audioImportIsoTalea' rows='2' class='iso-text-input iso-talea-input' placeholder='e.g. 2 1 3 2 or 3:1:2:2' oninput='updateAudioImportIsoCounts()'>2 1 3 2</textarea>
+                </div>
+                <div>
+                  <label for='audioImportIsoTempo' style='font-size: 11px; font-weight: 700; color: #f59e0b; display: block; margin-bottom: 4px;'>Tempo (BPM):</label>
+                  <input type='number' id='audioImportIsoTempo' value='60' min='10' max='800' class='modal-num-input' style='width: 100% !important; min-width: 80px !important; box-sizing: border-box; font-size: 13px; font-weight: 700; color: #f59e0b !important; text-align: center; padding: 8px 6px !important;'>
+                </div>
+              </div>
+            </div>
+            <div style='display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 9.5px; color: var(--text-muted);'>
+              <span>Sample assumed imported at <strong>Middle C (C4)</strong> and chromatically pitch-shifted.</span>
+              <div style='display: flex; gap: 3px;'>
+                <span style='color: var(--text-muted);'>Presets:</span>
+                <button type='button' onclick='setAudioImportIsoPreset("major")' style='padding: 1px 4px; font-size: 9px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>Major</button>
+                <button type='button' onclick='setAudioImportIsoPreset("minor")' style='padding: 1px 4px; font-size: 9px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>Minor</button>
+                <button type='button' onclick='setAudioImportIsoPreset("pentatonic")' style='padding: 1px 4px; font-size: 9px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>Penta</button>
+                <button type='button' onclick='setAudioImportIsoPreset("syncopated")' style='padding: 1px 4px; font-size: 9px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-color); cursor: pointer;'>Syncopated</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Modal Action Footer -->
+        <div style='display: flex; justify-content: space-between; align-items: center; margin-top: 4px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.1);'>
+          <div style='display: flex; gap: 5px; align-items: center;'>
+            <button type='button' id='btnAudioTrimPreview' onclick='toggleAudioTrimPreview()' style='padding: 5px 10px; font-size: 11px; font-weight: 700; background: rgba(56,189,248,0.15); border: 1px solid #38bdf8; border-radius: 4px; color: #38bdf8; cursor: pointer;' title='Audition trimmed slice preview'>▶ Preview</button>
+            <button type='button' onclick='stopAudioTrimPreview()' style='padding: 5px 8px; font-size: 11px; background: transparent; border: 1px solid var(--border-color); border-radius: 4px; color: var(--text-muted); cursor: pointer;'>⏹ Stop</button>
+            <label style='display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 700; color: #fbbf24; cursor: pointer; user-select: none; margin-left: 4px;' title='Extract this time slice snippet first, then reverse it (default OFF)'><input type='checkbox' id='chkAudioImportBackward' style='cursor: pointer;'> 🔁 Backward</label>
+          </div>
+          <div style='display: flex; gap: 6px;'>
+            <button type='button' id='btnImportAsIsorhythm' onclick='confirmAudioImportAsIsorhythm()' style='padding: 5px 12px; font-size: 11.5px; font-weight: 700; background: rgba(168,85,247,0.2); border: 1px solid #c084fc; color: #c084fc; border-radius: 4px; cursor: pointer;' title='Import this trimmed slice directly as an isorhythm track chromatically pitch-shifted at Middle C'>🎼 Import as Isorhythm</button>
+            <button type='button' id='btnConfirmAudioImport' onclick='confirmAudioImportWithTrim()' style='padding: 5px 14px; font-size: 11.5px; font-weight: 700; background: #f472b6; color: #000; border: none; border-radius: 4px; cursor: pointer;'>➕ Import Track</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. Master Studio & Main Mixer Console Modal (z-index: 700) -->
+  <div id='soundModal' class='modal-overlay' onclick='onModalOverlayClick(event, "soundModal")'>
+    <div class='modal-card sound-modal-card' onclick='event.stopPropagation()'>
+      <!-- Studio Header Line 1: Title, Sound Modes, Build: Half / Easy, Fullscreen, & Close -->
+      <div class='modal-header' style='display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 6px; flex-wrap: wrap; gap: 8px;'>
+        <div class='modal-title' style='color: var(--accent-color); font-size: 15px; font-weight: 800;'>🔊 A/V Studio</div>
+        <div style='display: flex; align-items: center; gap: 6px; flex-wrap: wrap;'>
+          <div class='sound-segmented-toggle' id='soundSegmentedToggle' style='margin: 0;'>
+            <button type='button' class='sound-mode-btn' id='btnSoundOn' onclick='selectSoundMode("on")' style='padding: 3px 8px; font-size: 11px;' title='Play evaluated expressions in sequence as audio'>🔊 On</button>
+            <button type='button' class='sound-mode-btn active' id='btnSoundBuild' onclick='selectSoundMode("build")' style='padding: 3px 8px; font-size: 11px;' title='Layer each new evaluated expression into a polyphonic multi-track mix'>🏗️ Build</button>
+            <button type='button' class='sound-mode-btn' id='btnSoundRestart' onclick='selectSoundMode("restart")' style='padding: 3px 8px; font-size: 11px;' title='Restart all active songs from beat 1 with current settings'>🔄 Restart</button>
+            <button type='button' class='sound-mode-btn' id='btnSoundUndo' onclick='undoRemoveTrack()' style='padding: 3px 8px; font-size: 11px;' title='Undo: Restore last removed track as muted (Ctrl/Cmd+Z)'>↩️ Undo</button>
+            <button type='button' class='sound-mode-btn' id='btnSoundPause' onclick='togglePauseAudioEngine()' style='padding: 3px 8px; font-size: 11px;' title='Pause and freeze the audio engine in place'>⏸️ Pause</button>
+            <button type='button' class='sound-mode-btn' id='btnSoundClear' onclick='selectSoundMode("clear")' style='padding: 3px 8px; font-size: 11px;' title='Purge and clear all active song tracks and reset the audio engine'>🧹 Purge</button>
+            <button type='button' class='sound-mode-btn' id='btnSoundOff' onclick='selectSoundMode("off")' style='padding: 3px 8px; font-size: 11px;' title='Silence and pause the audio engine'>🔈 Off</button>
+          </div>
+          <div style='display: flex; align-items: center; gap: 4px; background: rgba(0,0,0,0.35); border: 1px solid var(--border-color); border-radius: 6px; padding: 2px 6px; margin-left: 2px;'>
+            <span style='font-size: 9.5px; color: var(--text-muted); font-weight: 600;'>Build:</span>
+            <button type='button' id='btnBuildModeHalf' onclick='setBuildLayerMode("half")' style='font-size: 9.5px; padding: 2px 6px; background: transparent; color: var(--text-muted); font-weight: 600; border: none; border-radius: 4px; cursor: pointer;' title='New build tracks initialize at 50% Volume'>Half (50%)</button>
+            <button type='button' id='btnBuildModeEasy' onclick='setBuildLayerMode("easy")' style='font-size: 9.5px; padding: 2px 6px; background: var(--accent-color); color: #000; font-weight: 700; border: none; border-radius: 4px; cursor: pointer;' title='New build tracks initialize at 0% Volume (Muted)'>Easy (Vol 0)</button>
+          </div>
+          <button type='button' class='help-btn' onclick='openAVHelpModal()' style='padding: 3px 10px; font-size: 11px; font-weight: 700; height: 24px; box-sizing: border-box; background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid #38bdf8; border-radius: 4px; cursor: pointer;' title='Open comprehensive A/V Studio Pro User Guide & Documentation'>❓ Help</button>
+          <button type='button' id='btnSoundModalFullscreen' onclick='toggleModalFullscreen("soundModal")' style='padding: 3px 10px; font-size: 11px; font-weight: 700; background: rgba(0, 255, 102, 0.12); color: #00ff66; border: 1px solid #00ff66; border-radius: 4px; cursor: pointer;' title='Toggle Fullscreen Studio View'>⛶ Fullscreen</button>
+          <button type='button' id='btnCloseSoundModal' onclick='closeSoundModal()' style='padding: 3px 10px; font-size: 11px; font-weight: 700; height: 24px; box-sizing: border-box; background: var(--button-bg); border: 1px solid var(--button-border); border-radius: 4px; cursor: pointer; color: var(--button-text);'>✕ Close</button>
+        </div>
+      </div>
+
+      <!-- Studio Header Line 2: Visuals, Reacto, Save Settings, Load Settings, Append Settings, Load Audio Track & Record -->
+      <div style='display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding: 6px 0; flex-wrap: wrap; gap: 8px;'>
+        <div style='display: flex; align-items: center; gap: 6px; flex-wrap: wrap;'>
+          <button type='button' class='studio-header-btn' onclick='openVisualizerModal()' style='color: #38bdf8;' title='Open Abstract Generative Visualizer'>🎨 Visuals</button>
+          <button type='button' class='studio-header-btn' id='btnSongTrackMode' onclick='toggleSongTrackMode()' style='color: #f59e0b; font-weight: 700;' title='Toggle Relative vs Absolute track mode. Absolute mode decouples tracks from master sounds and sets all parameters to zero when added.'>🎚️ Mode: Abs</button>
+          <button type='button' class='studio-header-btn' id='btnStudioReacto' onclick='toggleReacto()' style='color: #34d399;' title='Toggle Reacto Adaptive Counterpoint Track'>🤖 Reacto (Off)</button>
+          <button type='button' class='studio-header-btn' onclick='openSaveProjectModal()' style='font-weight: 700; color: var(--accent-color);' title='Save studio settings to JSON file'>💾 Save Settings</button>
+          <button type='button' class='studio-header-btn' onclick='openLoadProjectPicker()' style='font-weight: 700;' title='Load studio settings from JSON file'>📂 Load Settings</button>
+          <input type='file' id='projectFileInput' accept='.json' style='display: none;' onchange='loadStudioProject(event)'>
+          <button type='button' class='studio-header-btn' onclick='openAppendProjectPicker()' style='font-weight: 700; color: #a78bfa;' title='Append tracks from JSON file without changing master settings (loaded muted)'>📥 Append Settings</button>
+          <input type='file' id='appendProjectFileInput' accept='.json' style='display: none;' onchange='appendStudioProject(event)'>
+          <button type='button' class='studio-header-btn' onclick='openAudioTrackPicker()' style='font-weight: 700; color: #f472b6;' title='Load an audio file (.wav, .mp3, etc.) as a dedicated track'>🎵 Load Audio Track</button>
+          <input type='file' id='loadAudioFileInput' accept='audio/*,.wav,.mp3,.ogg,.m4a,.aac,.flac' style='display: none;' onchange='handleAudioFileSelected(event)'>
+          <button type='button' id='btnUnmuteAllTracks' class='studio-header-btn' onclick='unmuteAllTracks()' style='font-weight: 700; color: #00ff66;' title='Unmute all active tracks'>🔊 Unmute All</button>
+          <button type='button' id='btnFlipMuteTracks' class='studio-header-btn' onclick='flipMuteAllTracks()' style='font-weight: 700; color: #38bdf8;' title='Flip mute state for all tracks (muted become unmuted, unmuted become muted)'>🔄 Flip Mute</button>
+          <button type='button' id='btnPlayAllTracks' class='studio-header-btn' onclick='playAllTracks()' style='font-weight: 700; color: #fbbf24;' title='Play all tracks (un-solo all tracks without changing mute settings)'>▶️ Play All</button>
+          <button type='button' id='btnFlipPlayTracks' class='studio-header-btn' onclick='flipPlayTracks()' style='font-weight: 700; color: #f59e0b;' title='Flip solo play settings for tracks (no effect if nothing is marked solo)'>🔁 Flip Play</button>
+          <button type='button' id='btnRecordAudio' class='studio-header-btn' onclick='toggleAudioRecording()' style='font-size: 11px; padding: 3px 8px; font-weight: 700; color: #ff5555; height: 24px;' title='Record audio output to WAV file'>⏺️ Record</button>
+          <button type='button' id='btnFxRecAll' class='studio-header-btn' onclick='toggleFxRecording()' style='font-weight: 700; color: #f43f5e;' title='Record real-time FX & slider automation across all tracks'>⏺️ FX Rec All</button>
+          <button type='button' id='btnFxPlayAll' class='studio-header-btn' onclick='toggleFxReplay()' style='font-weight: 700; color: #a78bfa;' title='Replay captured or loaded FX automation'>▶️ FX Play All</button>
+          <button type='button' id='btnFxLoadAll' class='studio-header-btn' onclick='openFxLoadModal()' style='font-weight: 700; color: #38bdf8;' title='Load FX automation JSON file with starting timestamp'>📂 FX Load All</button>
+          <button type='button' id='btnFxSaveAll' class='studio-header-btn' onclick='saveFxAutomationFile()' style='font-weight: 700; color: #00ff66;' title='Save active FX automation buffer to JSON file'>💾 FX Save All</button>
+          <button type='button' id='btnFxPurge' class='studio-header-btn' onclick='purgeFxAutomation(true)' style='font-weight: 700; color: var(--text-muted);' title='Purge active FX automation events buffer'>🧹 FX Purge</button>
+          <input type='file' id='fxAutomationFileInput' accept='.json' style='display: none;' onchange='handleFxAutomationFileChosen(event)'>
+        </div>
+      </div>
+
+      <!-- Multi-Track Active Song Layers Console (Live Horizontal Strips) -->
+      <div id='activeSongTracksPanel' style='margin-top: 4px; max-height: calc(85vh - 90px); overflow-y: auto; padding: 0px 2px 2px 2px;'>
+        <div id='activeSongMixerContainer' style='display: flex; flex-direction: column; gap: 3px; padding: 0;'>
+          <!-- Populated dynamically by updateSongMixerUI() -->
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- 3. Dedicated Master FX Context Window Modal (z-index: 850) -->
+  <div id='masterFxModal' class='modal-overlay' onclick='onModalOverlayClick(event, "masterFxModal")'>
+    <div class='modal-card master-fx-card' onclick='event.stopPropagation()'>
+      <div class='modal-header' style='display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 6px;'>
+        <div style='display: flex; align-items: center; gap: 8px; flex-wrap: wrap;'>
+          <div class='modal-title' style='color: #a78bfa; font-size: 15px; font-weight: 700;'>🎛️ Master Studio FX Console & Modulations</div>
+          <div style='display: flex; gap: 4px; align-items: center;'>
+            <button type='button' class='fx-preset-btn' onclick='applyFXPreset("cosmic")'>🌌 Cosmic</button>
+            <button type='button' class='fx-preset-btn' onclick='applyFXPreset("warm_tape")'>📼 Warm Tape</button>
+            <button type='button' class='fx-preset-btn' onclick='applyFXPreset("cavern")'>🛸 Cavern</button>
+            <button type='button' class='fx-preset-btn' onclick='applyFXPreset("clean")'>✨ Clean</button>
+            <button type='button' class='fx-preset-btn' onclick='applyFXPreset("gristleizer")' style='color: #f43f5e; font-weight: 700;'>🎛️ Gristleizer</button>
+            <button type='button' class='fx-preset-btn' onclick='resetMasterFX()' style='background: rgba(255,255,255,0.08); border-color: var(--accent-color); color: var(--accent-color); font-weight: 700;' title='Reset all Master FX to factory defaults'>🔄 Reset</button>
+            <button type='button' class='fx-preset-btn' onclick='saveMasterFxProfile()' style='background: rgba(0, 255, 102, 0.15); border-color: var(--accent-color); color: var(--accent-color); font-weight: 700;' title='Save Master FX Profile as JSON'>💾 Save Profile</button>
+            <button type='button' class='fx-preset-btn' onclick='triggerLoadMasterFxProfile()' style='background: rgba(56, 189, 248, 0.15); border-color: #38bdf8; color: #38bdf8; font-weight: 700;' title='Load Master FX Profile from JSON'>📂 Load Profile</button>
+            <input type='file' id='masterFxProfileInput' accept='.json' style='display: none;' onchange='loadMasterFxProfileFile(event)'>
+          </div>
+        </div>
+        <div style='display: flex; align-items: center; gap: 6px;'>
+          <button type='button' id='btnMasterFxFullscreen' onclick='toggleModalFullscreen("masterFxModal")' style='padding: 3px 10px; font-size: 11px; font-weight: 700; background: rgba(167, 139, 250, 0.15); color: #a78bfa; border: 1px solid #a78bfa; border-radius: 4px; cursor: pointer;' title='Toggle Fullscreen Master FX View'>⛶ Fullscreen</button>
+          <button onclick='closeMasterFxModal()' style='padding: 3px 12px; font-size: 11px; font-weight: 700; background: #a78bfa; color: #000; border: none; border-radius: 4px; cursor: pointer;'>✕ Close</button>
+        </div>
+      </div>
+
+<div style='display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px;'>
+        <!-- Column 1: Performance & Spatial/Auto-Pan -->
+        <div style='display: flex; flex-direction: column; gap: 6px;'>
+          <!-- Section 0: Master Performance & Primary Controls -->
+          <div style='background: rgba(0,0,0,0.35); border: 1px solid rgba(0, 255, 102, 0.3); border-radius: 6px; padding: 4px 8px;'>
+            <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;'>
+              <span style='font-size: 10.5px; font-weight: 700; color: var(--accent-color);'>⚡ Master Performance:</span>
+              <button type='button' id='btnMasterSyncPitchTempo' class='fx-power-btn' onclick='toggleMasterSyncPitchTempo()' style='font-size: 8.5px; padding: 1px 6px;'>SYNC P/T: OFF</button>
+            </div>
+            <div style='display: grid; grid-template-columns: 1fr 1fr; gap: 6px;'>
+              <!-- Master Volume (0-150%) -->
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8.5px; color: var(--text-muted);'>Volume (%):</span>
+                  <input type='number' id='mfxVolumeNum' min='0' max='150' step='1' value='0' class='modal-num-input' style='color: var(--accent-color); width: 44px; font-size: 9px; padding: 1px;' oninput='updateVolumeFromNum(this.value)'>
+                </div>
+                <input type='range' id='mfxVolumeSlider' min='0' max='1.5' step='0.01' value='0.0' oninput='updateVolume(this.value)' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+              <!-- Master Tempo (0-800 BPM) -->
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8.5px; color: var(--text-muted);'>Tempo (BPM):</span>
+                  <input type='number' id='mfxTempoNum' min='0' max='800' step='1' value='0' class='modal-num-input' style='color: #f59e0b; width: 44px; font-size: 9px; padding: 1px;' oninput='updateMasterTempoFromNum(this.value)'>
+                </div>
+                <input type='range' id='mfxTempoSlider' min='0' max='800' step='1' value='0' oninput='updateMasterTempo(this.value)' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+            </div>
+            <div style='display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 4px;'>
+              <!-- Pitch Transposition (-2 to +2 Octaves / ±2400 Cents) -->
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8.5px; color: var(--text-muted);'>Pitch (±2400¢):</span>
+                  <input type='number' id='pitchNumInput' min='-2400' max='2400' step='10' value='0' class='modal-num-input' style='color: #38bdf8; width: 44px; font-size: 9px; padding: 1px;' oninput='updateMasterPitchFromNum(this.value); const s = document.getElementById("pitchDial"); if(s) s.value = ((parseFloat(this.value)||0)/1200).toFixed(2);'>
+                </div>
+                <input type='range' id='pitchDial' min='-2.0' max='2.0' step='0.05' value='0.0' oninput='updateMasterPitch(this.value * 1200); const n = document.getElementById("pitchNumInput"); if(n) n.value = Math.round(this.value * 1200);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;' title='Pitch Shift: -2 to +2 Octaves'>
+              </div>
+              <!-- Master Pressure (0-200%) -->
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8.5px; color: var(--text-muted);'>Pressure (%):</span>
+                  <input type='number' id='pressureNumInput' min='0' max='200' step='5' value='100' class='modal-num-input' style='color: #f59e0b; width: 38px; font-size: 9px; padding: 1px;' oninput='updateMasterPressureFromNum(this.value)'>
+                </div>
+                <input type='range' id='pressureDial' min='0.0' max='2.0' step='0.05' value='1.0' oninput='updateMasterPressure(this.value)' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+              <!-- Master Scale -->
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8.5px; color: var(--text-muted);'>Scale:</span>
+                </div>
+                <select id='masterScaleSelect' class='form-select' onchange='updateMasterScale(this.value)' style='font-size: 9.5px; padding: 1px 3px; width: 100%; height: 19px;'>
+                  <option value='auto'>Auto (Magnitude)</option>
+                  <option value='dorian'>Dorian</option>
+                  <option value='aeolian'>Aeolian</option>
+                  <option value='mixolydian'>Mixolydian</option>
+                  <option value='phrygian_dom'>Phrygian Dom</option>
+                  <option value='lydian'>Lydian</option>
+                  <option value='whole_tone'>Whole Tone</option>
+                  <option value='pentatonic_maj'>Maj Pent</option>
+                  <option value='pentatonic_min'>Min Pent</option>
+                  <option value='hirajoshi'>Hirajoshi</option>
+                  <option value='double_harmonic'>Byzantine</option>
+                  <option value='quartertone'>Quarter-Tone</option>
+                  <option value='chromatic'>Chromatic</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Column 2: Reverb/Delay & Moog/Tape/Distortion/Overdrive -->
+        <div style='display: flex; flex-direction: column; gap: 6px;'>
+          <!-- Master Reverb & Delay -->
+          <div style='display: grid; grid-template-columns: 1fr 1fr; gap: 6px;'>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid rgba(167, 139, 250, 0.25); border-radius: 6px; padding: 4px 8px;'>
+              <div style='display: flex; justify-content: space-between; align-items: center;'>
+                <span style='font-size: 10px; font-weight: 700; color: #a78bfa;'>🌌 Reverb:</span>
+                <input type='number' id='reverbNumInput' min='0' max='100' step='1' value='0' class='modal-num-input' style='color: #a78bfa; width: 38px; font-size: 9px; padding: 1px;' oninput='updateReverbFromNum(this.value)'>
+              </div>
+              <input type='range' id='reverbDial' min='0' max='1.0' step='0.01' value='0.00' oninput='updateReverbAmount(this.value)' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+            </div>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid rgba(236, 72, 153, 0.25); border-radius: 6px; padding: 4px 8px;'>
+              <div style='display: flex; justify-content: space-between; align-items: center;'>
+                <span style='font-size: 10px; font-weight: 700; color: #ec4899;'>📻 Delay:</span>
+                <input type='number' id='delayNumInput' min='0' max='200' step='1' value='0' class='modal-num-input' style='color: #ec4899; width: 38px; font-size: 9px; padding: 1px;' oninput='updateDelayFromNum(this.value)'>
+              </div>
+              <input type='range' id='delayDial' min='0' max='2.0' step='0.01' value='0.00' oninput='updateDelayAmount(this.value)' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+            </div>
+          </div>
+
+          <!-- Master Moog Filter & Valve Tape Drive -->
+          <div style='display: grid; grid-template-columns: 1fr 1fr; gap: 6px;'>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid rgba(244, 63, 94, 0.25); border-radius: 6px; padding: 4px 8px;'>
+              <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;'>
+                <span style='font-size: 10px; font-weight: 700; color: #f43f5e;'>🌀 Moog 24dB</span>
+                <button type='button' id='btnToggleMoog' class='fx-power-btn active' onclick='toggleFXModule("moog")' style='font-size: 8px; padding: 1px 5px;'>ON</button>
+              </div>
+              <div style='display: grid; grid-template-columns: 1fr 1fr; gap: 4px;'>
+                <div>
+                  <div style='display: flex; justify-content: space-between; align-items: center;'>
+                    <span style='font-size: 8px; color: var(--text-muted);'>Cutoff:</span>
+                    <input type='number' id='moogCutoffNumInput' min='0' max='12000' step='50' value='0' class='modal-num-input' style='color: #f43f5e; width: 38px; font-size: 9px; padding: 1px;' oninput='updateMoogCutoffFromNum(this.value)'>
+                  </div>
+                  <input type='range' id='fxMoogCutoff' min='0' max='12000' step='50' value='0' oninput='updateMoogCutoff(this.value)' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+                </div>
+                <div>
+                  <div style='display: flex; justify-content: space-between; align-items: center;'>
+                    <span style='font-size: 8px; color: var(--text-muted);'>Res Q:</span>
+                    <input type='number' id='moogResNumInput' min='0' max='18.0' step='0.5' value='0' class='modal-num-input' style='color: #f43f5e; width: 36px; font-size: 9px; padding: 1px;' oninput='updateMoogResFromNum(this.value)'>
+                  </div>
+                  <input type='range' id='fxMoogRes' min='0' max='18.0' step='0.5' value='0' oninput='updateMoogRes(this.value)' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+                </div>
+              </div>
+            </div>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 6px; padding: 4px 8px;'>
+              <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;'>
+                <span style='font-size: 10px; font-weight: 700; color: #f59e0b;'>📼 Tape Drive</span>
+                <button type='button' id='btnToggleTape' class='fx-power-btn active' onclick='toggleFXModule("tape")' style='font-size: 8px; padding: 1px 5px;'>ON</button>
+              </div>
+              <div style='display: flex; justify-content: space-between; align-items: center;'>
+                <span style='font-size: 8.5px; color: var(--text-muted);'>Drive (%):</span>
+                <input type='number' id='tapeDriveNumInput' min='0' max='100' step='1' value='0' class='modal-num-input' style='color: #f59e0b; width: 38px; font-size: 9px; padding: 1px;' oninput='updateTapeDriveFromNum(this.value)'>
+              </div>
+              <input type='range' id='fxTapeDrive' min='0' max='1' step='0.01' value='0.00' oninput='updateTapeDrive(this.value)' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+            </div>
+          </div>
+
+          <!-- Master Hard Distortion & Soft Overdrive -->
+          <div style='display: grid; grid-template-columns: 1fr 1fr; gap: 6px;'>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid rgba(239, 68, 68, 0.25); border-radius: 6px; padding: 4px 8px;'>
+              <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;'>
+                <span style='font-size: 10px; font-weight: 700; color: #ef4444;'>⚡ Distortion</span>
+                <button type='button' id='btnToggleMasterDist' class='fx-power-btn active' onclick='toggleMasterDistortion()' style='font-size: 8px; padding: 1px 5px;'>ON</button>
+              </div>
+              <div style='display: flex; justify-content: space-between; align-items: center;'>
+                <span style='font-size: 8.5px; color: var(--text-muted);'>Drive (%):</span>
+                <input type='number' id='masterDistNumInput' min='0' max='100' step='1' value='0' class='modal-num-input' style='color: #ef4444; width: 38px; font-size: 9px; padding: 1px;' oninput='updateMasterDistortion(this.value / 100); const s = document.getElementById("fxMasterDist"); if (s) s.value = this.value / 100;'>
+              </div>
+              <input type='range' id='fxMasterDist' min='0' max='1' step='0.01' value='0.00' oninput='updateMasterDistortion(this.value); const n = document.getElementById("masterDistNumInput"); if (n) n.value = Math.round(this.value * 100);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+            </div>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid rgba(249, 115, 22, 0.25); border-radius: 6px; padding: 4px 8px;'>
+              <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;'>
+                <span style='font-size: 10px; font-weight: 700; color: #f97316;'>🔥 Overdrive</span>
+                <button type='button' id='btnToggleMasterOd' class='fx-power-btn active' onclick='toggleMasterOverdrive()' style='font-size: 8px; padding: 1px 5px;'>ON</button>
+              </div>
+              <div style='display: flex; justify-content: space-between; align-items: center;'>
+                <span style='font-size: 8.5px; color: var(--text-muted);'>Drive (%):</span>
+                <input type='number' id='masterOdNumInput' min='0' max='100' step='1' value='0' class='modal-num-input' style='color: #f97316; width: 38px; font-size: 9px; padding: 1px;' oninput='updateMasterOverdrive(this.value / 100); const s = document.getElementById("fxMasterOd"); if (s) s.value = this.value / 100;'>
+              </div>
+              <input type='range' id='fxMasterOd' min='0' max='1' step='0.01' value='0.00' oninput='updateMasterOverdrive(this.value); const n = document.getElementById("masterOdNumInput"); if (n) n.value = Math.round(this.value * 100);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+            </div>
+          </div>
+        </div>
+
+        <!-- Column 3: Phaser/Chorus & Vibrato/Tremolo -->
+        <div style='display: flex; flex-direction: column; gap: 6px;'>
+          <!-- Master Optical Phaser & Stereo Chorus -->
+          <div style='display: grid; grid-template-columns: 1fr 1fr; gap: 6px;'>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 6px; padding: 4px 8px;'>
+              <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;'>
+                <span style='font-size: 10px; font-weight: 700; color: #38bdf8;'>🌌 Phaser</span>
+                <button type='button' id='btnTogglePhaser' class='fx-power-btn active' onclick='toggleFXModule("phaser")' style='font-size: 8px; padding: 1px 5px;'>ON</button>
+              </div>
+              <div style='display: grid; grid-template-columns: 1fr 1fr; gap: 4px;'>
+                <div>
+                  <div style='display: flex; justify-content: space-between; align-items: center;'>
+                    <span style='font-size: 8px; color: var(--text-muted);'>Mix:</span>
+                    <input type='number' id='phaserMixNumInput' min='0' max='100' step='1' value='0' class='modal-num-input' style='color: #38bdf8; width: 36px; font-size: 9px; padding: 1px;' oninput='updatePhaserMixFromNum(this.value)'>
+                  </div>
+                  <input type='range' id='fxPhaserMix' min='0' max='1' step='0.01' value='0.00' oninput='updatePhaserMix(this.value)' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+                </div>
+                <div>
+                  <div style='display: flex; justify-content: space-between; align-items: center;'>
+                    <span style='font-size: 8px; color: var(--text-muted);'>Spd:</span>
+                    <input type='number' id='phaserSpeedNumInput' min='0.0' max='3.0' step='0.05' value='0.00' class='modal-num-input' style='color: #38bdf8; width: 36px; font-size: 9px; padding: 1px;' oninput='updatePhaserSpeedFromNum(this.value)'>
+                  </div>
+                  <input type='range' id='fxPhaserSpeed' min='0.0' max='3.0' step='0.05' value='0.00' oninput='updatePhaserSpeed(this.value)' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+                </div>
+              </div>
+            </div>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid rgba(52, 211, 153, 0.25); border-radius: 6px; padding: 4px 8px;'>
+              <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;'>
+                <span style='font-size: 10px; font-weight: 700; color: #34d399;'>🌊 Chorus</span>
+                <button type='button' id='btnToggleChorus' class='fx-power-btn active' onclick='toggleFXModule("chorus")' style='font-size: 8px; padding: 1px 5px;'>ON</button>
+              </div>
+              <div style='display: grid; grid-template-columns: 1fr 1fr; gap: 4px;'>
+                <div>
+                  <div style='display: flex; justify-content: space-between; align-items: center;'>
+                    <span style='font-size: 8px; color: var(--text-muted);'>Mix:</span>
+                    <input type='number' id='chorusMixNumInput' min='0' max='100' step='1' value='0' class='modal-num-input' style='color: #34d399; width: 36px; font-size: 9px; padding: 1px;' oninput='updateChorusMixFromNum(this.value)'>
+                  </div>
+                  <input type='range' id='fxChorusMix' min='0' max='1' step='0.01' value='0.00' oninput='updateChorusMix(this.value)' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+                </div>
+                <div>
+                  <div style='display: flex; justify-content: space-between; align-items: center;'>
+                    <span style='font-size: 8px; color: var(--text-muted);'>Rate:</span>
+                    <input type='number' id='chorusRateNumInput' min='0.0' max='4.0' step='0.05' value='0.00' class='modal-num-input' style='color: #34d399; width: 36px; font-size: 9px; padding: 1px;' oninput='updateChorusRateFromNum(this.value)'>
+                  </div>
+                  <input type='range' id='fxChorusRate' min='0.0' max='4.0' step='0.05' value='0.00' oninput='updateChorusRate(this.value)' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Master Pitch Vibrato & Tube Tremolo -->
+          <div style='display: grid; grid-template-columns: 1fr 1fr; gap: 6px;'>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid rgba(167, 139, 250, 0.25); border-radius: 6px; padding: 4px 8px;'>
+              <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;'>
+                <span style='font-size: 10px; font-weight: 700; color: #a78bfa;'>〰️ Vibrato</span>
+                <button type='button' id='btnToggleVibrato' class='fx-power-btn active' onclick='toggleFXModule("vibrato")' style='font-size: 8px; padding: 1px 5px;'>ON</button>
+              </div>
+              <div style='display: grid; grid-template-columns: 1fr 1fr; gap: 4px;'>
+                <div>
+                  <div style='display: flex; justify-content: space-between; align-items: center;'>
+                    <span style='font-size: 8px; color: var(--text-muted);'>Dep:</span>
+                    <input type='number' id='vibratoDepthNumInput' min='0' max='100' step='1' value='0' class='modal-num-input' style='color: #a78bfa; width: 36px; font-size: 9px; padding: 1px;' oninput='updateMasterVibratoDepthFromNum(this.value)'>
+                  </div>
+                  <input type='range' id='fxVibratoDepth' min='0' max='1' step='0.01' value='0.00' oninput='updateMasterVibratoDepth(this.value)' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+                </div>
+                <div>
+                  <div style='display: flex; justify-content: space-between; align-items: center;'>
+                    <span style='font-size: 8px; color: var(--text-muted);'>Rate:</span>
+                    <input type='number' id='vibratoRateNumInput' min='0.0' max='15.0' step='0.1' value='0.0' class='modal-num-input' style='color: #a78bfa; width: 36px; font-size: 9px; padding: 1px;' oninput='updateMasterVibratoRateFromNum(this.value)'>
+                  </div>
+                  <input type='range' id='fxVibratoRate' min='0.0' max='15.0' step='0.1' value='0.00' oninput='updateMasterVibratoRate(this.value)' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+                </div>
+              </div>
+            </div>
+            <div style='background: rgba(0,0,0,0.3); border: 1px solid rgba(236, 72, 153, 0.25); border-radius: 6px; padding: 4px 8px;'>
+              <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;'>
+                <span style='font-size: 10px; font-weight: 700; color: #ec4899;'>🔊 Tremolo</span>
+                <button type='button' id='btnToggleTremolo' class='fx-power-btn active' onclick='toggleFXModule("tremolo")' style='font-size: 8px; padding: 1px 5px;'>ON</button>
+              </div>
+              <div style='display: grid; grid-template-columns: 1fr 1fr; gap: 4px;'>
+                <div>
+                  <div style='display: flex; justify-content: space-between; align-items: center;'>
+                    <span style='font-size: 8px; color: var(--text-muted);'>Dep:</span>
+                    <input type='number' id='tremoloDepthNumInput' min='0' max='100' step='1' value='0' class='modal-num-input' style='color: #ec4899; width: 36px; font-size: 9px; padding: 1px;' oninput='updateMasterTremoloDepthFromNum(this.value)'>
+                  </div>
+                  <input type='range' id='fxTremoloDepth' min='0' max='1' step='0.01' value='0.00' oninput='updateMasterTremoloDepth(this.value)' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+                </div>
+                <div>
+                  <div style='display: flex; justify-content: space-between; align-items: center;'>
+                    <span style='font-size: 8px; color: var(--text-muted);'>Rate:</span>
+                    <input type='number' id='tremoloRateNumInput' min='0.0' max='20.0' step='0.1' value='0.0' class='modal-num-input' style='color: #ec4899; width: 36px; font-size: 9px; padding: 1px;' oninput='updateMasterTremoloRateFromNum(this.value)'>
+                  </div>
+                  <input type='range' id='fxTremoloRate' min='0.0' max='20.0' step='0.1' value='0.00' oninput='updateMasterTremoloRate(this.value)' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 2a (Full Width across all 3 columns): Master Panning, Auto-Volume & Auto-Speed Modulation (Same Line) -->
+        <div style='grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;'>
+          <!-- Master Active Auto-Pan & Spatial Stereo (Left) -->
+          <div style='background: rgba(0,0,0,0.3); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 6px; padding: 4px 8px;'>
+            <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;'>
+              <span style='font-size: 10px; font-weight: 700; color: #38bdf8;'>↔️ Master Auto-Pan:</span>
+              <button type='button' id='btnMasterFxToggleAutoPan' class='fx-power-btn' onclick='toggleMasterAutoPan(); this.classList.toggle("active", !!masterAutoPanActive); this.textContent = masterAutoPanActive ? "ON" : "OFF";' style='font-size: 8px; padding: 1px 5px;'>OFF</button>
+            </div>
+            <div style='display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px;'>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8.5px; color: var(--text-muted);'>Pan:</span>
+                  <input type='number' id='mfxPanNum' min='-100' max='100' step='5' value='0' class='modal-num-input' style='color: #38bdf8; width: 36px; font-size: 9px; padding: 1px;' oninput='updateMasterPan(this.value / 100); const s = document.getElementById("mfxPanSlider"); if (s) s.value = this.value / 100;'>
+                </div>
+                <input type='range' id='mfxPanSlider' min='-1' max='1' step='0.02' value='0' oninput='updateMasterPan(this.value); const n = document.getElementById("mfxPanNum"); if (n) n.value = Math.round(this.value * 100);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8.5px; color: var(--text-muted);'>Period:</span>
+                  <input type='number' id='mfxAutoPanDurNum' min='0.0' max='20.0' step='0.5' value='0.0' class='modal-num-input' style='color: #38bdf8; width: 36px; font-size: 9px; padding: 1px;' oninput='updateMasterAutoPanDuration(this.value); const s = document.getElementById("mfxAutoPanDurSlider"); if (s) s.value = this.value;'>
+                </div>
+                <input type='range' id='mfxAutoPanDurSlider' min='0.0' max='20.0' step='0.5' value='0.0' oninput='updateMasterAutoPanDuration(this.value); const n = document.getElementById("mfxAutoPanDurNum"); if (n) n.value = parseFloat(this.value).toFixed(1);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8.5px; color: var(--text-muted);'>Swing:</span>
+                  <input type='number' id='mfxAutoPanWidthNum' min='0' max='100' step='5' value='0' class='modal-num-input' style='color: #38bdf8; width: 36px; font-size: 9px; padding: 1px;' oninput='updateMasterAutoPanWidth(this.value / 100); const s = document.getElementById("mfxAutoPanWidthSlider"); if (s) s.value = this.value / 100;'>
+                </div>
+                <input type='range' id='mfxAutoPanWidthSlider' min='0.0' max='1.0' step='0.05' value='0.0' oninput='updateMasterAutoPanWidth(this.value); const n = document.getElementById("mfxAutoPanWidthNum"); if (n) n.value = Math.round(this.value * 100);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+            </div>
+          </div>
+
+          <!-- Master Auto-Volume Modulation (Middle) -->
+          <div style='background: rgba(0,0,0,0.3); border: 1px solid rgba(0, 255, 102, 0.25); border-radius: 6px; padding: 4px 8px;'>
+            <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;'>
+              <span style='font-size: 10px; font-weight: 700; color: var(--accent-color);'>🔊 Auto-Volume:</span>
+              <button type='button' id='btnMasterToggleAutoVolume' class='fx-power-btn' onclick='toggleMasterAutoVolume()' style='font-size: 8px; padding: 1px 5px;'>OFF</button>
+            </div>
+            <div style='display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px;'>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8.5px; color: var(--text-muted);'>Low:</span>
+                  <input type='number' id='mfxAutoVolLowNum' min='0' max='200' step='1' value='100' class='modal-num-input' style='color: var(--accent-color); width: 36px; font-size: 9px; padding: 1px;' oninput='updateMasterAutoVolLow(this.value);'>
+                </div>
+                <input type='range' id='mfxAutoVolLowSlider' min='0' max='200' step='1' value='100' oninput='updateMasterAutoVolLow(this.value);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8.5px; color: var(--text-muted);'>High:</span>
+                  <input type='number' id='mfxAutoVolHighNum' min='0' max='200' step='1' value='100' class='modal-num-input' style='color: var(--accent-color); width: 36px; font-size: 9px; padding: 1px;' oninput='updateMasterAutoVolHigh(this.value);'>
+                </div>
+                <input type='range' id='mfxAutoVolHighSlider' min='0' max='200' step='1' value='100' oninput='updateMasterAutoVolHigh(this.value);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8.5px; color: var(--text-muted);'>Dur:</span>
+                  <input type='number' id='mfxAutoVolDurNum' min='0.0' max='30.0' step='0.5' value='0.0' class='modal-num-input' style='color: var(--accent-color); width: 36px; font-size: 9px; padding: 1px;' oninput='updateMasterAutoVolDuration(this.value);'>
+                </div>
+                <input type='range' id='mfxAutoVolDurSlider' min='0.0' max='30.0' step='0.5' value='0.0' oninput='updateMasterAutoVolDuration(this.value);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+            </div>
+          </div>
+
+          <!-- Master Auto-Speed Modulation (Right) -->
+          <div style='background: rgba(0,0,0,0.3); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 6px; padding: 4px 8px;'>
+            <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;'>
+              <span style='font-size: 10px; font-weight: 700; color: #f59e0b;'>⚡ Auto-Speed:</span>
+              <button type='button' id='btnMasterToggleAutoSpeed' class='fx-power-btn' onclick='toggleMasterAutoSpeed()' style='font-size: 8px; padding: 1px 5px;'>OFF</button>
+            </div>
+            <div style='display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px;'>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8.5px; color: var(--text-muted);'>Low:</span>
+                  <input type='number' id='mfxAutoSpeedLowNum' min='0' max='300' step='1' value='100' class='modal-num-input' style='color: #f59e0b; width: 36px; font-size: 9px; padding: 1px;' oninput='updateMasterAutoSpeedLow(this.value);'>
+                </div>
+                <input type='range' id='mfxAutoSpeedLowSlider' min='0' max='300' step='1' value='100' oninput='updateMasterAutoSpeedLow(this.value);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8.5px; color: var(--text-muted);'>High:</span>
+                  <input type='number' id='mfxAutoSpeedHighNum' min='0' max='300' step='1' value='100' class='modal-num-input' style='color: #f59e0b; width: 36px; font-size: 9px; padding: 1px;' oninput='updateMasterAutoSpeedHigh(this.value);'>
+                </div>
+                <input type='range' id='mfxAutoSpeedHighSlider' min='0' max='300' step='1' value='100' oninput='updateMasterAutoSpeedHigh(this.value);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8.5px; color: var(--text-muted);'>Dur:</span>
+                  <input type='number' id='mfxAutoSpeedDurNum' min='0.0' max='30.0' step='0.5' value='0.0' class='modal-num-input' style='color: #f59e0b; width: 36px; font-size: 9px; padding: 1px;' oninput='updateMasterAutoSpeedDuration(this.value);'>
+                </div>
+                <input type='range' id='mfxAutoSpeedDurSlider' min='0.0' max='30.0' step='0.5' value='0.0' oninput='updateMasterAutoSpeedDuration(this.value);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 2b (Full Width across all 3 columns): Flanger, Bitcrusher, Ring Modulator, Wah / Envelope -->
+        <div style='grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;'>
+          <!-- 1. Master Flanger -->
+          <div style='background: rgba(0,0,0,0.3); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 6px; padding: 4px 8px;'>
+            <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;'>
+              <span style='font-size: 10px; font-weight: 700; color: #38bdf8;'>✈️ Flanger</span>
+              <button type='button' id='btnToggleMasterFlanger' class='fx-power-btn active' onclick='toggleMasterFlanger()' style='font-size: 8px; padding: 1px 5px;'>ON</button>
+            </div>
+            <div style='display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px;'>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8px; color: var(--text-muted);'>Mix:</span>
+                  <input type='number' id='flangerMixNumInput' min='0' max='100' step='1' value='0' class='modal-num-input' style='color: #38bdf8; width: 34px; font-size: 8.5px; padding: 1px;' oninput='updateMasterFlangerMix(this.value / 100); const s = document.getElementById("fxFlangerMix"); if(s) s.value = this.value / 100;'>
+                </div>
+                <input type='range' id='fxFlangerMix' min='0' max='1' step='0.01' value='0.00' oninput='updateMasterFlangerMix(this.value); const n = document.getElementById("flangerMixNumInput"); if(n) n.value = Math.round(this.value * 100);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8px; color: var(--text-muted);'>Rate:</span>
+                  <input type='number' id='flangerRateNumInput' min='0.00' max='5.0' step='0.05' value='0.00' class='modal-num-input' style='color: #38bdf8; width: 34px; font-size: 8.5px; padding: 1px;' oninput='updateMasterFlangerRate(this.value); const s = document.getElementById("fxFlangerRate"); if(s) s.value = this.value;'>
+                </div>
+                <input type='range' id='fxFlangerRate' min='0.00' max='5.0' step='0.05' value='0.00' oninput='updateMasterFlangerRate(this.value); const n = document.getElementById("flangerRateNumInput"); if(n) n.value = parseFloat(this.value).toFixed(2);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8px; color: var(--text-muted);'>Fb:</span>
+                  <input type='number' id='flangerFeedbackNumInput' min='0' max='95' step='1' value='0' class='modal-num-input' style='color: #38bdf8; width: 34px; font-size: 8.5px; padding: 1px;' oninput='updateMasterFlangerFeedback(this.value / 100); const s = document.getElementById("fxFlangerFeedback"); if(s) s.value = this.value / 100;'>
+                </div>
+                <input type='range' id='fxFlangerFeedback' min='0' max='0.95' step='0.01' value='0.00' oninput='updateMasterFlangerFeedback(this.value); const n = document.getElementById("flangerFeedbackNumInput"); if(n) n.value = Math.round(this.value * 100);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+            </div>
+          </div>
+          <!-- 2. Master Bitcrusher -->
+          <div style='background: rgba(0,0,0,0.3); border: 1px solid rgba(234, 179, 8, 0.25); border-radius: 6px; padding: 4px 8px;'>
+            <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;'>
+              <span style='font-size: 10px; font-weight: 700; color: #eab308;'>👾 Bitcrusher</span>
+              <button type='button' id='btnToggleMasterBitcrusher' class='fx-power-btn active' onclick='toggleMasterBitcrusher()' style='font-size: 8px; padding: 1px 5px;'>ON</button>
+            </div>
+            <div style='display: grid; grid-template-columns: 1fr 1fr; gap: 4px;'>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8px; color: var(--text-muted);'>Bits:</span>
+                  <input type='number' id='bitcrusherBitsNumInput' min='0' max='16' step='1' value='0' class='modal-num-input' style='color: #eab308; width: 34px; font-size: 8.5px; padding: 1px;' oninput='updateMasterBitcrusherBits(this.value); const s = document.getElementById("fxBitcrusherBits"); if(s) s.value = this.value;'>
+                </div>
+                <input type='range' id='fxBitcrusherBits' min='0' max='16' step='1' value='0' oninput='updateMasterBitcrusherBits(this.value); const n = document.getElementById("bitcrusherBitsNumInput"); if(n) n.value = this.value;' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8px; color: var(--text-muted);'>Mix:</span>
+                  <input type='number' id='bitcrusherMixNumInput' min='0' max='100' step='1' value='0' class='modal-num-input' style='color: #eab308; width: 34px; font-size: 8.5px; padding: 1px;' oninput='updateMasterBitcrusherMix(this.value / 100); const s = document.getElementById("fxBitcrusherMix"); if(s) s.value = this.value / 100;'>
+                </div>
+                <input type='range' id='fxBitcrusherMix' min='0' max='1' step='0.01' value='0.00' oninput='updateMasterBitcrusherMix(this.value); const n = document.getElementById("bitcrusherMixNumInput"); if(n) n.value = Math.round(this.value * 100);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+            </div>
+          </div>
+          <!-- 3. Master Ring Modulator -->
+          <div style='background: rgba(0,0,0,0.3); border: 1px solid rgba(168, 85, 247, 0.25); border-radius: 6px; padding: 4px 8px;'>
+            <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;'>
+              <span style='font-size: 10px; font-weight: 700; color: #a855f7;'>🔔 Ring Mod</span>
+              <button type='button' id='btnToggleMasterRingMod' class='fx-power-btn active' onclick='toggleMasterRingMod()' style='font-size: 8px; padding: 1px 5px;'>ON</button>
+            </div>
+            <div style='display: grid; grid-template-columns: 1fr 1fr; gap: 4px;'>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8px; color: var(--text-muted);'>Carrier:</span>
+                  <input type='number' id='ringmodFreqNumInput' min='20' max='2000' step='10' value='440' class='modal-num-input' style='color: #a855f7; width: 36px; font-size: 8.5px; padding: 1px;' oninput='updateMasterRingModFreq(this.value); const s = document.getElementById("fxRingModFreq"); if(s) s.value = this.value;'>
+                </div>
+                <input type='range' id='fxRingModFreq' min='20' max='2000' step='10' value='440' oninput='updateMasterRingModFreq(this.value); const n = document.getElementById("ringmodFreqNumInput"); if(n) n.value = this.value;' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8px; color: var(--text-muted);'>Mix:</span>
+                  <input type='number' id='ringmodMixNumInput' min='0' max='100' step='1' value='0' class='modal-num-input' style='color: #a855f7; width: 34px; font-size: 8.5px; padding: 1px;' oninput='updateMasterRingModMix(this.value / 100); const s = document.getElementById("fxRingModMix"); if(s) s.value = this.value / 100;'>
+                </div>
+                <input type='range' id='fxRingModMix' min='0' max='1' step='0.01' value='0.00' oninput='updateMasterRingModMix(this.value); const n = document.getElementById("ringmodMixNumInput"); if(n) n.value = Math.round(this.value * 100);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+            </div>
+          </div>
+          <!-- 4. Master Wah / Envelope -->
+          <div style='background: rgba(0,0,0,0.3); border: 1px solid rgba(236, 72, 153, 0.25); border-radius: 6px; padding: 4px 8px;'>
+            <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;'>
+              <span style='font-size: 10px; font-weight: 700; color: #ec4899;'>🦆 Wah / Env</span>
+              <button type='button' id='btnToggleMasterWah' class='fx-power-btn active' onclick='toggleMasterWah()' style='font-size: 8px; padding: 1px 5px;'>ON</button>
+            </div>
+            <div style='display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px;'>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8px; color: var(--text-muted);'>Sens:</span>
+                  <input type='number' id='wahSensitivityNumInput' min='0' max='100' step='1' value='0' class='modal-num-input' style='color: #ec4899; width: 34px; font-size: 8.5px; padding: 1px;' oninput='updateMasterWahSensitivity(this.value / 100); const s = document.getElementById("fxWahSensitivity"); if(s) s.value = this.value / 100;'>
+                </div>
+                <input type='range' id='fxWahSensitivity' min='0' max='1' step='0.01' value='0.00' oninput='updateMasterWahSensitivity(this.value); const n = document.getElementById("wahSensitivityNumInput"); if(n) n.value = Math.round(this.value * 100);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8px; color: var(--text-muted);'>Base:</span>
+                  <input type='number' id='wahBaseFreqNumInput' min='0' max='2000' step='50' value='0' class='modal-num-input' style='color: #ec4899; width: 34px; font-size: 8.5px; padding: 1px;' oninput='updateMasterWahBaseFreq(this.value); const s = document.getElementById("fxWahBaseFreq"); if(s) s.value = this.value;'>
+                </div>
+                <input type='range' id='fxWahBaseFreq' min='0' max='2000' step='50' value='0' oninput='updateMasterWahBaseFreq(this.value); const n = document.getElementById("wahBaseFreqNumInput"); if(n) n.value = this.value;' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+              <div>
+                <div style='display: flex; justify-content: space-between; align-items: center;'>
+                  <span style='font-size: 8px; color: var(--text-muted);'>Res:</span>
+                  <input type='number' id='wahResNumInput' min='0.0' max='20.0' step='0.5' value='0.0' class='modal-num-input' style='color: #ec4899; width: 34px; font-size: 8.5px; padding: 1px;' oninput='updateMasterWahRes(this.value); const s = document.getElementById("fxWahRes"); if(s) s.value = this.value;'>
+                </div>
+                <input type='range' id='fxWahRes' min='0.0' max='20.0' step='0.5' value='0.0' oninput='updateMasterWahRes(this.value); const n = document.getElementById("wahResNumInput"); if(n) n.value = parseFloat(this.value).toFixed(1);' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 2 (Full Width across all 3 columns): 5-Band Master Parametric EQ -->
+        <div style='grid-column: 1 / -1; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 4px 8px;'>
+          <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;'>
+            <span style='font-size: 10.5px; font-weight: 700; color: var(--text-muted);'>🎛️ 5-Band Master Parametric EQ:</span>
+            <button type='button' onclick='resetEQ()' style='font-size: 8.5px; padding: 1px 6px; background: transparent; border: 1px solid var(--border-color); border-radius: 3px; color: var(--text-muted); cursor: pointer;'>Reset (0 dB)</button>
+          </div>
+          <div style='display: flex; gap: 6px;'>
+            <div style='flex: 1; text-align: center;'>
+              <div style='display: flex; justify-content: space-between; align-items: center;'>
+                <span style='font-size: 8.5px; color: #f43f5e;'>Sub 60Hz</span>
+                <input type='number' id='eqSubNum' min='-12' max='12' step='0.5' value='0' class='modal-num-input' style='color: var(--accent-color); width: 38px; font-size: 8.5px; padding: 1px;' oninput='updateEQSub(this.value); const s = document.getElementById("eqSubDial"); if(s) s.value = this.value;'>
+              </div>
+              <input type='range' id='eqSubDial' min='-12' max='12' step='0.5' value='0' oninput='updateEQSub(this.value); const n = document.getElementById("eqSubNum"); if(n) n.value = this.value;' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+            </div>
+            <div style='flex: 1; text-align: center;'>
+              <div style='display: flex; justify-content: space-between; align-items: center;'>
+                <span style='font-size: 8.5px; color: #fbbf24;'>Low 250Hz</span>
+                <input type='number' id='eqLowNum' min='-12' max='12' step='0.5' value='0' class='modal-num-input' style='color: var(--accent-color); width: 38px; font-size: 8.5px; padding: 1px;' oninput='updateEQLow(this.value); const s = document.getElementById("eqLowDial"); if(s) s.value = this.value;'>
+              </div>
+              <input type='range' id='eqLowDial' min='-12' max='12' step='0.5' value='0' oninput='updateEQLow(this.value); const n = document.getElementById("eqLowNum"); if(n) n.value = this.value;' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+            </div>
+            <div style='flex: 1; text-align: center;'>
+              <div style='display: flex; justify-content: space-between; align-items: center;'>
+                <span style='font-size: 8.5px; color: #34d399;'>Mid 1kHz</span>
+                <input type='number' id='eqMidNum' min='-12' max='12' step='0.5' value='0' class='modal-num-input' style='color: var(--accent-color); width: 38px; font-size: 8.5px; padding: 1px;' oninput='updateEQMid(this.value); const s = document.getElementById("eqMidDial"); if(s) s.value = this.value;'>
+              </div>
+              <input type='range' id='eqMidDial' min='-12' max='12' step='0.5' value='0' oninput='updateEQMid(this.value); const n = document.getElementById("eqMidNum"); if(n) n.value = this.value;' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+            </div>
+            <div style='flex: 1; text-align: center;'>
+              <div style='display: flex; justify-content: space-between; align-items: center;'>
+                <span style='font-size: 8.5px; color: #38bdf8;'>Hi-Mid 3.5k</span>
+                <input type='number' id='eqHighMidNum' min='-12' max='12' step='0.5' value='0' class='modal-num-input' style='color: var(--accent-color); width: 38px; font-size: 8.5px; padding: 1px;' oninput='updateEQHighMid(this.value); const s = document.getElementById("eqHighMidDial"); if(s) s.value = this.value;'>
+              </div>
+              <input type='range' id='eqHighMidDial' min='-12' max='12' step='0.5' value='0' oninput='updateEQHighMid(this.value); const n = document.getElementById("eqHighMidNum"); if(n) n.value = this.value;' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+            </div>
+            <div style='flex: 1; text-align: center;'>
+              <div style='display: flex; justify-content: space-between; align-items: center;'>
+                <span style='font-size: 8.5px; color: #a78bfa;'>Treble 10k</span>
+                <input type='number' id='eqHighNum' min='-12' max='12' step='0.5' value='0' class='modal-num-input' style='color: var(--accent-color); width: 38px; font-size: 8.5px; padding: 1px;' oninput='updateEQHigh(this.value); const s = document.getElementById("eqHighDial"); if(s) s.value = this.value;'>
+              </div>
+              <input type='range' id='eqHighDial' min='-12' max='12' step='0.5' value='0' oninput='updateEQHigh(this.value); const n = document.getElementById("eqHighNum"); if(n) n.value = this.value;' style='width: 100%; accent-color: var(--accent-color); margin: 1px 0;'>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. Abstract Generative Visualizer Window Modal (z-index: 900) -->
+  <div id='visualizerModal' class='modal-overlay' onclick='onModalOverlayClick(event, "visualizerModal")'>
+    <div class='modal-card visualizer-modal-card' onclick='event.stopPropagation()'>
+      <div class='modal-header' style='display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;'>
+        <div style='display: flex; align-items: center; gap: 8px; flex-wrap: wrap;'>
+          <div class='modal-title' style='color: #38bdf8; font-size: 15px; font-weight: 700;'>🎨 Abstract Generative Visualizer</div>
+          <select id='visualizerModeSelect' class='form-select' onchange='setVisualizerMode(this.value)' style='font-size: 11px; padding: 2px 6px;'>
+            <option value='snakes' selected>🐉 Bioluminescent Cosmic Serpents (Multi-Song)</option>
+            <option value='creatures'>✨ Lit 3D Sculpted Horizon Entities (First-Person)</option>
+            <option value='aurora'>🌌 Harmonic Aurora &amp; Quantum Field</option>
+            <option value='gyroscopes'>🪐 Celestial Gyroscopes (Multi-Song)</option>
+            <option value='tentacles'>⚡ Bioluminescent Tentacles (Multi-Song)</option>
+            <option value='harmonograph'>〰️ Lissajous Orbital Harmonograph</option>
+            <option value='cymatics'>🌊 Cymatics Standing Wave Matrix</option>
+            <option value='ribbons'>🌈 Spectral Ribbon Constellation</option>
+            <option value='geometry'>💎 Sacred Geometry Prime Matrix</option>
+          </select>
+          <select id='visualizerThemeSelect' class='form-select' onchange='setVisualizerTheme(this.value)' style='font-size: 11px; padding: 2px 6px;'>
+            <option value='cyberpunk'>Cyberpunk Neon</option>
+            <option value='amber'>Phosphor Amber</option>
+            <option value='emerald'>Deep Emerald</option>
+            <option value='nebula'>Cosmic Nebula</option>
+          </select>
+        </div>
+        <div style='display: flex; align-items: center; gap: 6px;'>
+          <button type='button' id='btnToggleVisualizerLegend' onclick='toggleVisualizerLegend()' style='padding: 4px 12px; font-size: 11px; font-weight: 700; background: rgba(56, 189, 248, 0.25); color: #38bdf8; border: 1px solid #38bdf8; border-radius: 4px; cursor: pointer;' title='Toggle On-Screen Track Legend'>📋 Legend: On</button>
+          <button type='button' id='btnVisualizerFullscreen' onclick='toggleVisualizerFullscreen()' style='padding: 4px 12px; font-size: 11px; font-weight: 700; background: rgba(56, 189, 248, 0.12); color: #38bdf8; border: 1px solid #38bdf8; border-radius: 4px; cursor: pointer;' title='Toggle Fullscreen View'>⛶ Fullscreen</button>
+          <button onclick='closeVisualizerModal()' style='padding: 4px 14px; font-size: 12px; font-weight: 700; background: #38bdf8; color: #000; border: none; border-radius: 4px; cursor: pointer;'>✕ Close</button>
+        </div>
+      </div>
+
+      <div style='margin-top: 8px; display: flex; flex-direction: column; gap: 6px; flex: 1;'>
+        <canvas id='abstractVisualizerCanvas' width='920' height='520' style='width: 100%; height: 500px; background: #06090e; border-radius: 8px; border: 1px solid var(--border-color); box-shadow: inset 0 0 30px rgba(0,0,0,0.8);'></canvas>
+        <div style='display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--text-muted); padding-top: 2px;'>
+          <span>Real-time harmonic audio reactive generative synthesis</span>
+          <div style='display: flex; gap: 10px; align-items: center;'>
+            <label id='visualizerLegendCheckboxLabel' style='display: inline-flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; margin-right: 4px;' title='Toggle On-Screen Track Legend'>
+              <input type='checkbox' id='visualizerLegendCheckbox' checked onchange='setVisualizerLegend(this.checked)' style='cursor: pointer; accent-color: var(--accent-color);'>
+              <span id='visualizerLegendCheckboxText' style='color: var(--text-color); font-weight: 600;'>Legend</span>
+            </label>
+            <span>Sensitivity:</span>
+            <input type='range' id='visualizerSensitivity' min='0.2' max='3.0' step='0.1' value='1.0' oninput='visualizerSensitivity = parseFloat(this.value); const n = document.getElementById("visualizerSensitivityNum"); if(n) n.value = parseFloat(this.value).toFixed(1);' style='width: 90px; accent-color: var(--accent-color);'>
+            <input type='number' id='visualizerSensitivityNum' min='0.2' max='3.0' step='0.1' value='1.0' class='modal-num-input' style='color: var(--accent-color); width: 42px; font-size: 10px;' oninput='const v = Math.max(0.2, Math.min(3.0, parseFloat(this.value)||1.0)); visualizerSensitivity = v; const s = document.getElementById("visualizerSensitivity"); if(s) s.value = v;'>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4b. Special REPL Prompts Directory & Favorites Modal (z-index: 1050) -->
+  <div id='promptListModal' class='modal-overlay' onclick='onModalOverlayClick(event, "promptListModal")'>
+    <div class='modal-card prompt-list-card' onclick='event.stopPropagation()'>
+      <div class='modal-header' style='display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;'>
+        <div style='display: flex; align-items: center; gap: 8px; flex-wrap: wrap;'>
+          <div class='modal-title' style='color: #ec4899; font-size: 15px; font-weight: 800;'>📜 Prompts Directory & Favorites</div>
+          <span style='font-size: 11px; color: var(--text-muted);'>Audition sounds, add DAW tracks, & manage persistent favorites</span>
+        </div>
+        <div style='display: flex; align-items: center; gap: 6px;'>
+          <button type='button' id='btnPromptModalPopout' onclick='openPromptListStandaloneWindow()' style='padding: 4px 12px; font-size: 11px; font-weight: 700; background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid #38bdf8; border-radius: 4px; cursor: pointer;' title='Open Prompt Directory in a Separate Standalone Window'>↗ Pop Out Window</button>
+          <button type='button' id='btnPromptModalFullscreen' onclick='toggleModalFullscreen("promptListModal")' style='padding: 4px 12px; font-size: 11px; font-weight: 700; background: rgba(236, 72, 153, 0.15); color: #ec4899; border: 1px solid #ec4899; border-radius: 4px; cursor: pointer;' title='Toggle Fullscreen View'>⛶ Fullscreen</button>
+          <button onclick='closePromptListModal()' style='padding: 4px 14px; font-size: 12px; font-weight: 700; background: #ec4899; color: #000; border: none; border-radius: 4px; cursor: pointer;'>✕ Close</button>
+        </div>
+      </div>
+      <div style='display: flex; justify-content: space-between; align-items: center; margin-top: 8px; margin-bottom: 8px; gap: 8px; flex-wrap: wrap;'>
+        <div style='display: flex; gap: 4px; align-items: center; flex-wrap: wrap;'>
+          <button type='button' class='prompt-filter-btn active' id='pfAll' onclick='setPromptFilter("all")'>All Prompts</button>
+          <button type='button' class='prompt-filter-btn' id='pfFavorites' onclick='setPromptFilter("favorites")' style='color: #fbbf24; border-color: #fbbf24;'>⭐ Favorites</button>
+          <button type='button' class='prompt-filter-btn' id='pfAmbient' onclick='setPromptFilter("ambient")'>🌌 Ambient</button>
+          <button type='button' class='prompt-filter-btn' id='pfGuitar' onclick='setPromptFilter("guitar")'>🎸 Guitars</button>
+          <button type='button' class='prompt-filter-btn' id='pfSynth' onclick='setPromptFilter("synth")'>🎹 Synths</button>
+          <button type='button' class='prompt-filter-btn' id='pfAtmo' onclick='setPromptFilter("atmo")'>🌩️ Atmosphere</button>
+          <button type='button' class='prompt-filter-btn' id='pfAcoustic' onclick='setPromptFilter("acoustic")'>🎻 Acoustic</button>
+          <button type='button' class='prompt-filter-btn' id='pfIndustrial' onclick='setPromptFilter("industrial")'>🏭 Industrial</button>
+          <button type='button' class='prompt-filter-btn' id='pfNoise' onclick='setPromptFilter("noise")' style='color: #ec4899; border-color: #ec4899;'>⚡ Noise</button>
+        </div>
+        <div style='display: flex; align-items: center; gap: 8px;'>
+          <div style='display: flex; align-items: center; gap: 4px;' title='Audition Preview Volume (Independent of Master Volume)'>
+            <span style='font-size: 10px; color: var(--text-muted); font-weight: 700;'>Aud Vol:</span>
+            <input type='range' id='auditionVolSlider' min='0' max='1.5' step='0.05' value='0.65' oninput='updateAuditionVolume(this.value)' style='width: 65px; accent-color: #38bdf8;'>
+            <input type='number' id='auditionVolNum' min='0' max='150' step='5' value='65' class='modal-num-input' style='color: #38bdf8; width: 42px; font-size: 10px; padding: 1px 2px; text-align: center;' oninput='updateAuditionVolume((parseFloat(this.value)||0)/100)'>
+          </div>
+          <input type='text' id='promptSearchInput' placeholder='🔍 Search prompts...' oninput='filterPromptDirectory()' style='background: rgba(0,0,0,0.6); border: 1px solid var(--border-color); border-radius: 4px; color: #fff; padding: 3px 8px; font-size: 11px; width: 170px;'>
+        </div>
+      </div>
+      <div id='promptListContainer' style='flex: 1; min-height: 280px; max-height: calc(85vh - 160px); overflow-y: auto; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 6px; padding: 6px 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; align-content: start;'>
+        <!-- Populated dynamically via renderPromptDirectory() -->
+      </div>
+      <div style='display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: var(--text-muted); margin-top: 6px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,0.08);'>
+        <span>Commands: <code>addfave &lt;expr&gt;</code>, <code>delfave &lt;expr&gt;</code>, <code>favorites</code>, <code>list</code>, <code>list window</code>. Variations: append 1-99 (e.g. <code>heroes42</code>).</span>
+        <div style='display: flex; align-items: center; gap: 12px;'>
+          <label style='font-size: 10px; color: var(--text-muted); display: inline-flex; align-items: center; gap: 4px; cursor: pointer;' title='When enabled, :list and prompt directory open directly in a separate standalone window'>
+            <input type='checkbox' id='chkAlwaysPopoutList' onchange='toggleAlwaysPopoutList(this.checked)'>
+            Always open in separate window
+          </label>
+          <span id='faveCountBadge' style='color: #fbbf24; font-weight: 700;'>Favorites Saved (Cookie)</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id='promptModalTooltip' class='prompt-tooltip-box'></div>
+
+  <!-- 5. Pop-out Floating Track FX Context Inspector Modal (z-index: 1000 - Opens On Top!) -->
+  <div id='trackFxModal' class='modal-overlay' onclick='onModalOverlayClick(event, "trackFxModal")'>
+    <div class='modal-card track-fx-card' onclick='event.stopPropagation()'>
+      <div class='modal-header' style='display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;'>
+        <div class='modal-title' id='trackFxModalTitle' style='color: var(--accent-color); font-size: 15px;'>🎛️ Track FX Inspector</div>
+        <div style='display: flex; align-items: center; gap: 6px;'>
+          <button type='button' id='btnTrackFxFullscreen' onclick='toggleModalFullscreen("trackFxModal")' style='padding: 4px 12px; font-size: 11px; font-weight: 700; background: rgba(0, 255, 102, 0.12); color: #00ff66; border: 1px solid #00ff66; border-radius: 4px; cursor: pointer;' title='Toggle Fullscreen Track FX View'>⛶ Fullscreen</button>
+          <button onclick='closeTrackFxModal()' style='padding: 4px 14px; font-size: 12px; font-weight: 700; background: var(--accent-color); color: #000; border: none; border-radius: 4px; cursor: pointer;'>✕ Close</button>
+        </div>
+      </div>
+      <div id='trackFxModalBody' style='margin-top: 8px;'>
+        <!-- Populated dynamically via openTrackFxModal(idx) -->
+      </div>
+    </div>
+  </div>
+  <!-- Multi-Window Standalone Floating Track FX & Effect LFO Subwindows -->
+  <div id='floatingTrackFxContainer'></div>
+  <div id='fxModSubwindowContainer'></div>
+  <script src='js/daw.js'></script>
+</body>
+</html>

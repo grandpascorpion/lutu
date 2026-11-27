@@ -1,19 +1,25 @@
 module LutuState ( module LutuStateCore
                  , module LutuStateCache
-                 , applyHO
+                 , applyHO, checkToStripHOFromPendingValues
+                 , popFrameDirect
                  , concludeSubexpression, concludeSeparatorSubexpression, evalPendingExpr, evalMultiFrame
-                 , consecTruncations, consecConsonants
+                 , consecTruncations, consecConsonants, hasSpaceBeforeToken
                  , didLastMorphemeEndInVowel, getActualLastMorpheme, getCurrMorpheme, inWebMode, setAdjCurrMorpheme, postMorphemeFunctionProcessing
-                 , finalizeAllFrames, checkToFinalizeAllButLastFrame, flattenNestedFramesToBase, finalSimplifyAndVerify
+                 , finalizeAllFrames, checkToFinalizeAllButLastFrame, flattenNestedFramesToBase, finalSimplifyAndVerify, verifyValidity, higherSimplify
                  , setNumericBaseToDefault, getCoreUsage
                  , incrementTokenIndex, setTokenShape, atFinalToken
                  , initiateSubExpr
                  , isEvenNumberOfDigits
                  , evalApplyHO, evalSpecificApplyHO, evalApplyHOImpl
-                 , processValue, processConnectiveDigit, processNewPower, processPowerExponent, processConnectivePower, processHyperOp, addRangeValue, addFixedLengthRangeValue
-                 , evalMoreRepetition, evalSeparator, evalHyperSeparator, evalAlternatingHyperSeparator, evalByrdParamHyperSeparator, evalAlternatingParamHyperSeparator, evalByrdParamSeparator, evalArrayParens, concludeAlternatingSubexpression, concludeAngleSeparatorSubexpression
-                 , setDigitCombineMode, setNumericCombineMode, setExplicitlyCombined, resetWithNewTokens, saveOffValue
+                 , processPendingValue, processValue, processConnectiveDigit, processNewPower, processPowerExponent, processConnectivePower, processHyperOp, addRangeValue, addFixedLengthRangeValue
+                 , evalMoreRepetition, evalSeparator, evalHyperSeparator, evalAlternatingHyperSeparator, evalByrdParamHyperSeparator, concludeHyperSeparatorSubexpression, concludeOrEvalParamHyperSeparator, evalAlternatingParamHyperSeparator, evalByrdParamSeparator, evalCircleSeparator, evalByrdParamCircleSeparator, concludeCircleSeparatorSubexpression, concludeOrEvalCircle, evalArrayParens, concludeAlternatingSubexpression, concludeAngleSeparatorSubexpression
+                 , evalGeometricSeparator, evalByrdParamGeometricSeparator, concludeGeometricSeparatorSubexpression, concludeOrEvalGeometric, evalSegmentSeparator, concludeOrEvalHyperSep1, concludeOrEvalHyperSep2, evalChrisBirdParamOperator
+                 , evalOrdinalOrFGH, evalOrdinalHO, isOrdinalTokenString
+                 , takeFromSeqOrList, dropFromSeqOrList, unpackSeqRanges
+                 , setDigitCombineMode, setNumericCombineMode, setExplicitlyCombined, resetWithNewTokens, resetWithNewTokensWithSpaces, saveOffValue
                  , loadDefaultIdentifier, loadIdentifier, setDefaultIdentifier, setInternalIdentifier, loadNonSimpleValue, loadNthNonSimpleValue
+                 , loadSortBValue, loadNthSortBValue
+                 , loadHOReferent, loadNthHOReferent
                  , compareValues, isPositiveValue, computeSigma, sigmaEval, simplifyEval, ubs
                  ) where
 
@@ -21,19 +27,23 @@ import LutuStateCore
 import LutuStateCache
 import LutuSimplify (compareValues, isPositiveValue, computeSigma, sigmaEval, simplifyEval, ubs, addHOLevel)
 
-import LutuDefines ( ArrayNotationType(..), BindingEntry(..), NumericCombineMode(..), Result, Value(..), TokenShape(..), getTokenShape, getValueType, makeEllipsis
+import LutuDefines ( ArrayNotationType(..), BindingEntry(..), GeometricShape(..), NumericCombineMode(..), Result, Value(..), TokenShape(..), getTokenShape, getValueType, makeEllipsis, shapeSymbol, shapeLevelChar
+                   , RangeKind(..), RangeDef(..)
+                   , rangeDefaultStart, rangeTerminalEnd, rangeTermCount, rangeToValues, rangeTakeFirst, rangeTakeLast, rangeDropFirst, rangeDropLast
+                   , divSeqToValues, primeSeqToValues, valueTakeFirst, valueTakeLast, valueDropFirst, valueDropLast
+                   , Ordinal(..), showOrdinal, isOrdinal
                    , defaultHOLevelVarName, i0, i1, i2, i3, i4, i5, hoAdd, hoMult, hoExp, hoTet, hoPent, hoSub, hoDiv, isVowel, isTruncatedDigitMorpheme, isValueMorpheme, isZero, getIntegerValue
-                   , numericBaseVarName, polyTermsHOVarName, polySlotHOVarName, polyCoeffHOVarName, isAltCons, isVarCons, isCVC, varBorderCheck, defaultNumericBase, hyperOpPlaceHolder
-                   , minEvalPower, varNextMap, varMinimumMap, isHyperExpr, isXExpr, isInteger, isEllipsis, isIncompleteRange, isDimSep, isRepetitionRange, ellipsis, getHyperBase, getHyperList, getHyperOp, showHO, legionLevelVowels)
+                   , numericBaseVarName, polyTermsHOVarName, polySlotHOVarName, polyCoeffHOVarName, isAltCons, isCVC, varBorderCheck, defaultNumericBase, hyperOpPlaceHolder
+                   , minEvalPower, varNextMap, varMinimumMap, isHyperExpr, isXExpr, isInteger, isEllipsis, isFactorial, isIncompleteRange, isDimSep, isBirdSep, ellipsis, getHyperBase, getHyperList, getHyperOp, showHO, legionLevelVowels)
 
-import LutuRevEng (convertValueToLutuExpr)
-import LutuSimplify (simplify, buildNumberFromDigits, greatestPowerLE)
-import Control.Monad (when, void) 
+import LutuRevEng (convertValueToLutuExprWithin)
+import LutuSimplify (simplify, buildNumberFromDigits, greatestPowerLE, valueMod, valueLowerBoundCap)
+import Control.Monad (when, void, foldM) 
 import Control.Monad.State (MonadState)
 import qualified Control.Monad.Except as E
 import Data.List (intercalate)
+import Data.Maybe (fromJust, fromMaybe)
 import Data.Char (toUpper, isUpper, toLower)
-import Data.Maybe (fromMaybe)
 import qualified Data.Map.Strict as M
 
 
@@ -43,9 +53,10 @@ updateTokenIndex st newIndex = let currentExprState = exprState st
                                    newExprState     = currentExprState { tokenIndex = newIndex }
                                in st { exprState = newExprState }
 
-updateTokensInner :: ExprState -> [String] -> ExprState
-updateTokensInner st newTokens = st { tokens    = newTokens
-                                    , tokensAdj = [] } -- then build up the adj tokens one by one
+updateTokensInner :: ExprState -> [String] -> [Bool] -> ExprState
+updateTokensInner st newTokens spaces = st { tokens      = newTokens
+                                           , tokenSpaces = spaces
+                                           , tokensAdj   = [] } -- then build up the adj tokens one by one
 
 updateAdjTokensInner :: ExprState -> String -> ExprState -- this is for appending
 updateAdjTokensInner st adjToken = let tA = tokensAdj st
@@ -54,8 +65,11 @@ updateAdjTokensInner st adjToken = let tA = tokensAdj st
 
 -- to do carve this out into a separate structure
 resetWithNewTokens :: MonadState EvalState m => [String] -> m ()
-resetWithNewTokens toks = do
-  let newExprState = updateTokensInner initialExprState toks -- reset the state
+resetWithNewTokens toks = resetWithNewTokensWithSpaces toks (replicate (length toks) False)
+
+resetWithNewTokensWithSpaces :: MonadState EvalState m => [String] -> [Bool] -> m ()
+resetWithNewTokensWithSpaces toks spaces = do
+  let newExprState = updateTokensInner initialExprState toks spaces -- reset the state
   modify (\stMaster -> stMaster { exprState = newExprState })
 
 setTokenShape :: String -> Eval () -- MonadState EvalState m => String -> m ()
@@ -107,6 +121,8 @@ pushFrame = do
                                                          -- numericCombineMode parent -- carried forward or reduced to DoNotCombine/Combine based on parent. Don't carry forward processPowerExponent
                                   , combineOnlyToPairs  = combineOnlyToPairs parent
                                   , nonSimpleValues     = nonSimpleValues parent
+                                  , lambdaElementArgs   = lambdaElementArgs parent
+                                  , lambdaSortElementBArgs = lambdaSortElementBArgs parent
                                   ,  startingTokenIndex  = tI
                                   }
   debugState "After Push Frame"
@@ -134,6 +150,14 @@ popFrame = do
       | lfs == 1                            -> throwLutuError "popFrame called with no enclosing frame" 
       | otherwise                           -> error "Logic error: Impossible: empty frame stack found"
   debugState "After Pop Frame"
+
+popFrameDirect :: Eval ()
+popFrameDirect = do
+  stMaster <- get
+  let fs = getFrameStack stMaster
+  if length fs > 1
+    then modify (\st -> updateFrameStack st (tail fs))
+    else pure ()
 
 checkToFinalizeAllButLastFrame :: Eval ()
 checkToFinalizeAllButLastFrame
@@ -235,33 +259,31 @@ handleResult result = do
 addRangeValue :: Bool -> [Value] -> Eval ()
 addRangeValue apFlag args = 
   do 
-    -- need to run with DoNotPull.  One of the arguments found is a range.  If it is we have to determine if a comma occurred right after the range.
-    -- I must factor in the working seq and use the minimum.  This behavior is normally used when factoring in the hyper op at the end of line.  
-    -- Should this be generalized for the "between arities"  Hmm.  What side effects could this cause?
-
+    let rKind = if apFlag then ArithmeticRange else GeometricRange
     rngVal <- case args of
-                [e]       -> pure $ VRng Nothing  e (if apFlag then i1 else i2) Nothing apFlag Nothing
-                [b, e]    -> pure $ VRng (Just b) e (if apFlag then i1 else i2) Nothing apFlag Nothing
-                [b, e, i] -> pure $ VRng (Just b) e i                           Nothing apFlag Nothing -- ZZZ: Important : The end must factor in the modulus or root?  Sometimes this can be computed 
-                _                -> throwLutuError $ "Eval range expectes 1-3 parameters but there were " ++ show (length args)
+                [e]       -> pure $ VRng (RangeDef Nothing  e (if apFlag then i1 else i2) Nothing rKind Nothing)
+                [b, e]    -> pure $ VRng (RangeDef (Just b) e (if apFlag then i1 else i2) Nothing rKind Nothing)
+                [b, e, i] -> pure $ VRng (RangeDef (Just b) e i                           Nothing rKind Nothing)
+                _         -> throwLutuError $ "Eval range expects 1-3 parameters but there were " ++ show (length args)
 
     let nF = isNarrowRange rngVal
-        bI = case rngVal of
-               VRng (Just b) _ _ _ _ _ -> b
-               _                       -> error "Logic error: Range not found where range was expected"
 
     case rngVal of
-      VRng b e i _ ap _ | i == i1, length args == 3           -> throwLutuError $ getValueType rngVal ++ ": For range: " ++ show b ++ " to " ++ show e ++ ", the step was set to default 1. Omit it"
-                        | isZero i                            -> absurdRngMsg
-                        | i == i1, not ap                     -> absurdRngMsg
-                        | equalCheck b e                      -> absurdRngMsg
-                        | isInt b, isInteger e, isHyperExpr i -> absurdRngMsg
-                        | nF                                  -> absurdRngMsg 
-                        | not ap, isInt b, isInteger e, isInteger i, bV > eV, not (isValidProd bV eV iV)
-                                                              -> throwLutuError $ "Descending geometric progression must be integral until final term and that term must be " ++
-                                                                                  ">= end and < increment * end.  begin = " ++ show b ++ ", end = " ++ show e ++ ", incr = " ++ show i
-                        where (bV, eV, iV) = (getIntegerValue bI, getIntegerValue e, getIntegerValue i)
-                              absurdRngMsg = throwLutuError $ "Absurd " ++ getValueType rngVal ++ " requested from " ++ show bI ++ " to " ++ show e ++ ". The increment iso: " ++ show i
+      VRng rd | rngStep rd == i1, length args == 3 ->
+                  throwLutuError $ getValueType rngVal ++ ": For range: " ++ show (rngStart rd) ++ " to " ++ show (rngEnd rd) ++ ", the step was set to default 1. Omit it"
+              | isZero (rngStep rd) -> absurdRngMsg rd
+              | rngStep rd == i1, not apFlag -> absurdRngMsg rd
+              | equalCheck (rngStart rd) (rngEnd rd) -> absurdRngMsg rd
+              | isInt (rngStart rd), isInteger (rngEnd rd), isHyperExpr (rngStep rd) -> absurdRngMsg rd
+              | nF -> absurdRngMsg rd
+              | not apFlag, isInt (rngStart rd), isInteger (rngEnd rd), isInteger (rngStep rd),
+                let bV = getIntegerValue (fromJust (rngStart rd))
+                    eV = getIntegerValue (rngEnd rd)
+                    iV = getIntegerValue (rngStep rd),
+                bV > eV, not (isValidProd bV eV iV) ->
+                  throwLutuError $ "Descending geometric progression must be integral until final term and that term must be " ++
+                                    ">= end and < increment * end.  begin = " ++ show (rngStart rd) ++ ", end = " ++ show (rngEnd rd) ++ ", incr = " ++ show (rngStep rd)
+              where absurdRngMsg rd' = throwLutuError $ "Absurd " ++ getValueType rngVal ++ " requested from " ++ show (rngStart rd') ++ " to " ++ show (rngEnd rd') ++ ". The increment is: " ++ show (rngStep rd')
       _                                                       -> pure ()
 
     saveOffValue rngVal
@@ -278,6 +300,7 @@ addFixedLengthRangeValue :: Bool -> Bool -> [Value] -> Eval ()
 addFixedLengthRangeValue apFlag incrFlag args =
   do
     upb    <- getEvalUBPowerOf10 
+    let rKind = if apFlag then ArithmeticRange else GeometricRange
     rngVal <- case args of
                 [start, numTerms, increment] -> do
                                                   when (isInteger numTerms && getIntegerValue numTerms < 2) $ 
@@ -287,11 +310,11 @@ addFixedLengthRangeValue apFlag incrFlag args =
                                                   when (incInt && (not apFlag) && incVal < 2) $ 
                                                     throwLutuError $ "In a fixed geometric range, the increment must be at least 2.  increment = " ++ show increment
                                                   simplifiedTerms <- mapM liftResult terms
-                                                  pure $ VRng (Just start) (last simplifiedTerms) increment (Just numTerms) apFlag (Just (ellipsis, simplifiedTerms, False))
+                                                  pure $ VRng (RangeDef (Just start) (last simplifiedTerms) increment (Just numTerms) rKind (Just (ellipsis, simplifiedTerms, False)))
                                                 where incInt  = isInteger increment
                                                       incVal  = getIntegerValue increment
                                                       terms   = getTerms upb start increment numTerms
-                _                            -> throwLutuError $ "Eval fixed length range expectes exactly 3 parameters but there were " ++ show (length args)
+                _                            -> throwLutuError $ "Eval fixed length range expects exactly 3 parameters but there were " ++ show (length args)
 
     saveOffValue rngVal
   where     
@@ -327,14 +350,31 @@ addFixedLengthRangeValue apFlag incrFlag args =
 --------------------------------------------------------------------------------
 evalMoreRepetition :: [Value] -> Eval ()
 evalMoreRepetition [val, numTerms] = do
-  when (isInteger numTerms && getIntegerValue numTerms < 4) $
-    throwLutuError "The number of terms in a repetition range ('mo') must be >= 4."
-  let n = if isInteger numTerms then getIntegerValue numTerms else 4
-      terms = if n == 4 then [val, val, val, val]
-              else if n == 5 then [val, val, val, val, val]
-              else [val, val, val, ellipsis, val]
-      rngVal = VRng (Just val) val i0 (Just numTerms) True (Just (hyperOpPlaceHolder, terms, False))
-  saveOffValue rngVal
+  ws <- workingSeq <$> getEnv id
+  case splitAtLastVList ws of
+    Just (prefixWithVList, midVals) | not (null midVals), all isInteger (midVals ++ [val]), isInteger numTerms -> do
+      let n = getIntegerValue numTerms
+      when (n < 1) $
+        throwLutuError "The number of repetitions for pattern 'mo' must be >= 1."
+      let pat = midVals ++ [val]
+          repList = VList (concat (replicate (fromIntegral n) pat))
+      modifyEnv $ \fr -> fr { workingSeq = prefixWithVList ++ [repList]
+                            , workingSeqCount = length prefixWithVList + 1 }
+    _ -> do
+      when (isInteger numTerms && getIntegerValue numTerms < 4) $
+        throwLutuError "The number of terms in a repetition range ('mo') must be >= 4."
+      let n = if isInteger numTerms then getIntegerValue numTerms else 4
+          terms = if n == 4 then [val, val, val, val]
+                  else if n == 5 then [val, val, val, val, val]
+                  else [val, val, val, ellipsis, val]
+          rngVal = VRng (RangeDef (Just val) val i0 (Just numTerms) ArithmeticRange (Just (hyperOpPlaceHolder, terms, False)))
+      saveOffValue rngVal
+  where
+    splitAtLastVList xs =
+      let (afterRev, fromVListRev) = break (\v -> case v of VList _ -> True; _ -> False) (reverse xs)
+      in case fromVListRev of
+           [] -> Nothing
+           _  -> Just (reverse fromVListRev, reverse afterRev)
 evalMoreRepetition args = throwLutuError $ "mo expects exactly 2 arguments (value, count) but received " ++ show (length args)
 
 --------------------------------------------------------------------------------
@@ -355,13 +395,106 @@ evalHyperSeparator c count _ = do
     throwLutuError "A hyperseparator requires at least 2 preceding array entries."
   when (lfs > 1 && length ws < 1) $
     throwLutuError "A hyperseparator in a nested separator requires at least 1 preceding array entry."
-  modifyEnv $ \fr -> fr { workingSeq = workingSeq fr ++ [VHyperSep c count], workingSeqCount = workingSeqCount fr + 1 }
+  modifyEnv $ \fr -> fr { workingSeq = workingSeq fr ++ [VHyperSep c count []], workingSeqCount = workingSeqCount fr + 1 }
+
+evalCircleSeparator :: Integer -> [Value] -> Eval ()
+evalCircleSeparator count _ = do
+  processPendingValue False
+  ws <- workingSeq <$> getEnv id
+  stMaster <- get
+  let lfs = length (getFrameStack stMaster)
+  when (lfs == 1 && length ws < 2) $
+    throwLutuError "A circle separator requires at least 2 preceding array entries."
+  when (lfs > 1 && length ws < 1) $
+    throwLutuError "A circle separator in a nested separator requires at least 1 preceding array entry."
+  modifyEnv $ \fr -> fr { workingSeq = workingSeq fr ++ [VCircleSep count []], workingSeqCount = workingSeqCount fr + 1 }
+
+evalByrdParamCircleSeparator :: [Value] -> Eval ()
+evalByrdParamCircleSeparator _ = do
+  processPendingValue False
+  ws <- workingSeq <$> getEnv id
+  stMaster <- get
+  let lfs = length (getFrameStack stMaster)
+  when (lfs == 1 && length ws < 3) $
+    throwLutuError "Parametric circle separator requires at least 1 subscript value and 2 preceding array entries."
+  when (lfs > 1 && length ws < 2) $
+    throwLutuError "Parametric circle separator in a nested separator requires at least 1 subscript value and 1 preceding array entry."
+  let (prevWs, param) = (init ws, last ws)
+  n <- case param of
+         VInt k | k >= 1 -> pure k
+         _               -> throwLutuError "The circle separator subscript parameter must be a positive integer."
+  when (n <= 10) $
+    let opt = "cyi" ++ (if n == 1 then "" else [fst (legionLevelVowels !! fromIntegral (n - 1))])
+    in throwLutuError $ "Suboptimal: use '" ++ opt ++ "' instead of parametric subscript for count <= 10."
+  modifyEnv $ \fr -> fr { workingSeq = prevWs ++ [VCircleSep n []], workingSeqCount = length prevWs + 1 }
+
+evalGeometricSeparator :: GeometricShape -> Integer -> [Value] -> Eval ()
+evalGeometricSeparator shape count _ = do
+  processPendingValue False
+  ws <- workingSeq <$> getEnv id
+  stMaster <- get
+  let lfs = length (getFrameStack stMaster)
+  when (lfs == 1 && length ws < 2) $
+    throwLutuError $ "A " ++ shapeSymbol shape ++ " separator requires at least 2 preceding array entries."
+  when (lfs > 1 && length ws < 1) $
+    throwLutuError $ "A " ++ shapeSymbol shape ++ " separator in a nested separator requires at least 1 preceding array entry."
+  let val = if shape == CircleShape then VCircleSep count [] else VGeometricSep shape count []
+  modifyEnv $ \fr -> fr { workingSeq = workingSeq fr ++ [val], workingSeqCount = workingSeqCount fr + 1 }
+
+evalChrisBirdParamOperator :: Integer -> [Value] -> Eval ()
+evalChrisBirdParamOperator count _ = do
+  processPendingValue False
+  ws <- workingSeq <$> getEnv id
+  stMaster <- get
+  let lfs = length (getFrameStack stMaster)
+  when (lfs == 1 && length ws < 3) $
+    throwLutuError "Generalized Chris Bird operator 'cyY' requires at least 1 level parameter and 2 preceding array entries."
+  when (lfs > 1 && length ws < 2) $
+    throwLutuError "Generalized Chris Bird operator 'cyY' in a nested separator requires at least 1 level parameter and 1 preceding array entry."
+  let (prevWs, param) = (init ws, last ws)
+  lvl <- case param of
+           VInt k | k >= 1 -> pure k
+           _               -> throwLutuError "Generalized Chris Bird operator 'cyY' level parameter must be a positive integer."
+  when (lvl <= 10) $
+    let optMorph = case lvl of
+          1 -> "cy"
+          2 -> "cyu"
+          3 -> "cya"
+          _ -> case lookup lvl [ (v, k) | (k, v) <- legionLevelVowels ] of
+                 Just ch -> "cy" ++ [ch]
+                 Nothing -> "cy"
+    in throwLutuError $ "Suboptimal: use '" ++ optMorph ++ "' instead of 'cyY' for level <= 10."
+  let val = VBANOp lvl count []
+  modifyEnv $ \fr -> fr { workingSeq = prevWs ++ [val], workingSeqCount = length prevWs + 1 }
+
+evalByrdParamGeometricSeparator :: GeometricShape -> [Value] -> Eval ()
+evalByrdParamGeometricSeparator shape _ = do
+  processPendingValue False
+  ws <- workingSeq <$> getEnv id
+  stMaster <- get
+  let lfs = length (getFrameStack stMaster)
+  when (lfs == 1 && length ws < 3) $
+    throwLutuError $ "Parametric " ++ shapeSymbol shape ++ " separator requires at least 1 subscript value and 2 preceding array entries."
+  when (lfs > 1 && length ws < 2) $
+    throwLutuError $ "Parametric " ++ shapeSymbol shape ++ " separator in a nested separator requires at least 1 subscript value and 1 preceding array entry."
+  let (prevWs, param) = (init ws, last ws)
+  n <- case param of
+         VInt k | k >= 1 -> pure k
+         _               -> throwLutuError $ "The " ++ shapeSymbol shape ++ " separator subscript parameter must be a positive integer."
+  when (n <= 10) $
+    let shapeCh = shapeLevelChar shape
+        countCh = fst (legionLevelVowels !! fromIntegral (n - 1))
+        opt = "cy" ++ [shapeCh] ++ (if countCh == shapeCh then "y" else if countCh == 'e' then "" else [countCh])
+    in throwLutuError $ "Suboptimal: use '" ++ opt ++ "' instead of parametric subscript for count <= 10."
+  let val = if shape == CircleShape then VCircleSep n [] else VGeometricSep shape n []
+  modifyEnv $ \fr -> fr { workingSeq = prevWs ++ [val], workingSeqCount = length prevWs + 1 }
 
 evalAlternatingHyperSeparator :: Integer -> [Value] -> Eval ()
 evalAlternatingHyperSeparator count args = do
   lM <- getActualLastMorpheme
   case lM of
     Just m | not (null m) && toLower (head m) == 'g' -> evalHyperSeparator '\\' count args
+    Just m | not (null m) && toLower (head m) == 'c' -> evalCircleSeparator count args
     _                                               -> evalHyperSeparator '/' count args
 
 evalByrdParamHyperSeparator :: Char -> [Value] -> Eval ()
@@ -374,20 +507,114 @@ evalByrdParamHyperSeparator c _ = do
     throwLutuError "Parametric hyperseparator requires at least 1 subscript value and 2 preceding array entries."
   when (lfs > 1 && length ws < 2) $
     throwLutuError "Parametric hyperseparator in a nested separator requires at least 1 subscript value and 1 preceding array entry."
-  let (prevWs, [param]) = splitAt (length ws - 1) ws
+  let (prevWs, param) = (init ws, last ws)
   n <- case param of
          VInt k | k >= 1 -> pure k
          _               -> throwLutuError "The hyperseparator subscript parameter must be a positive integer."
   when (n <= 10) $
-    let opt = (if c == '\\' then "gY" else "hY") ++ [fst (legionLevelVowels !! fromIntegral (n - 1))]
+    let opt = if c == '\\' then (if n == 1 then "cy" else "cye" ++ [fst (legionLevelVowels !! fromIntegral (n - 1))])
+              else (if n == 1 then "cyu" else if n == 2 then "cyuy" else "cyu" ++ [fst (legionLevelVowels !! fromIntegral (n - 1))])
     in throwLutuError $ "Suboptimal: use '" ++ opt ++ "' instead of parametric subscript for count <= 10."
-  modifyEnv $ \fr -> fr { workingSeq = prevWs ++ [VHyperSep c n], workingSeqCount = length prevWs + 1 }
+  modifyEnv $ \fr -> fr { workingSeq = prevWs ++ [VHyperSep c n []], workingSeqCount = length prevWs + 1 }
+
+concludeHyperSeparatorSubexpression :: Char -> [Value] -> Eval ()
+concludeHyperSeparatorSubexpression c _ = do
+  let symName = if c == '\\' then "1-hyperseparator '\\'" else "2-hyperseparator '/'"
+      morphName = if c == '\\' then "cyeY" else "cyuY"
+  stMaster <- get
+  let fs = getFrameStack stMaster
+      lfs = length fs
+  when (lfs < 2) $
+    throwLutuError $ "The " ++ symName ++ " subexpression closer '" ++ morphName ++ "' requires an open subexpression."
+  resPre <- checkToStripHOFromPendingValues False
+  subTerms <- case resPre of
+                Just ho -> do
+                  processPendingValue True
+                  resHO <- applyHO ho
+                  case resHO of
+                    Right r -> pure [r]
+                    Left e  -> throwLutuError e
+                Nothing -> do
+                  processPendingValue True
+                  currFr <- getCurrentFrame
+                  let wsCurr = workingSeq currFr
+                      sepIndices = [idx | (idx, v) <- zip [(0 :: Int)..] wsCurr, isDimSep v]
+                  if not (null sepIndices) && all (>= 1) sepIndices && length wsCurr >= 2
+                    then do
+                      let hasConsecBirdSeps (v1:v2:rest) = (isBirdSep v1 && isBirdSep v2) || hasConsecBirdSeps (v2:rest)
+                          hasConsecBirdSeps _            = False
+                      when (hasConsecBirdSeps wsCurr) $
+                        throwLutuError "In Bird's Array Notation, consecutive dimensional separators without an intervening entry are not allowed."
+                      case reverse wsCurr of
+                        (VInt 2 : sep : _) | isDimSep sep ->
+                          throwLutuError "Specifying '2' ('da') after a dimensional separator at the end of a Bowers or Bird array is suboptimal and should be omitted."
+                        _ -> pure ()
+                      let wsFinal = if isDimSep (last wsCurr) then wsCurr ++ [i2] else wsCurr
+                      when (any (\v -> isInteger v && getIntegerValue v <= 0) wsFinal) $
+                        throwLutuError "In BEAF / Bird Array Notation, all terms must be > 0."
+                      when (last wsFinal == i1) $
+                        throwLutuError "In BEAF / Bird Array Notation, trailing 1s are suboptimal and should be omitted."
+                      pure [VArNo wsFinal BAN]
+                    else pure wsCurr
+  when (null subTerms) $
+    throwLutuError $ "Empty subexpression for " ++ symName ++ " morpheme '" ++ morphName ++ "'."
+  subTermsSimp <- mapM simplifyEval subTerms
+  mapM_ (\v -> do
+    if v == VSegmentSep then pure ()
+    else do
+      pos <- isPositiveValue v
+      when (not pos) $
+        throwLutuError $ "All terms in a " ++ symName ++ " subexpression ('" ++ morphName ++ "') must be > 0.") subTermsSimp
+  case subTermsSimp of
+    [VInt n] | n <= 10 ->
+      let opt = if c == '\\' then (if n == 1 then "cy" else "cye" ++ [fst (legionLevelVowels !! fromIntegral (n - 1))])
+                else (if n == 1 then "cyu" else if n == 2 then "cyuy" else "cyu" ++ [fst (legionLevelVowels !! fromIntegral (n - 1))])
+      in throwLutuError $ "Suboptimal: use '" ++ opt ++ "' instead of opening a subexpression for count <= 10."
+    [VInt _] ->
+      throwLutuError $ "Suboptimal: use '" ++ morphName ++ "' without opening a subexpression for a single integer subscript > 10."
+    _ -> pure ()
+  let nfs = tail fs
+  modify (\s -> updateFrameStack s nfs)
+  processPendingValue False
+  parentWs <- workingSeq <$> getEnv id
+  let isTopLevel = lfs == 2
+  when (isTopLevel && length parentWs < 2) $
+    throwLutuError $ "A " ++ symName ++ " ('" ++ morphName ++ "') requires at least 2 preceding array entries."
+  when (not isTopLevel && length parentWs < 1) $
+    throwLutuError $ "A nested " ++ symName ++ " requires at least 1 preceding array entry."
+  let sepVal = VHyperSep c 1 subTermsSimp
+  modifyEnv $ \fr -> fr { workingSeq = workingSeq fr ++ [sepVal], workingSeqCount = workingSeqCount fr + 1 }
+
+concludeOrEvalParamHyperSeparator :: Char -> [Value] -> Eval ()
+concludeOrEvalParamHyperSeparator c args = do
+  stMaster <- get
+  let fs = getFrameStack stMaster
+      lfs = length fs
+  if lfs >= 2
+    then concludeHyperSeparatorSubexpression c args
+    else evalByrdParamHyperSeparator c args
+
+concludeOrEvalHyperSep1 :: [Value] -> Eval ()
+concludeOrEvalHyperSep1 args = do
+  stMaster <- get
+  let fs = getFrameStack stMaster
+  if length fs >= 2
+    then concludeHyperSeparatorSubexpression '\\' args
+    else evalHyperSeparator '\\' 1 args
+
+concludeOrEvalHyperSep2 :: [Value] -> Eval ()
+concludeOrEvalHyperSep2 args = do
+  stMaster <- get
+  let fs = getFrameStack stMaster
+  if length fs >= 2
+    then concludeHyperSeparatorSubexpression '/' args
+    else evalHyperSeparator '/' 1 args
 
 evalAlternatingParamHyperSeparator :: [Value] -> Eval ()
 evalAlternatingParamHyperSeparator args = do
   lM <- getActualLastMorpheme
   case lM of
-    Just m | not (null m) && toLower (head m) == 'g' -> evalByrdParamHyperSeparator '\\' args
+    Just m | not (null m) && toLower (head m) == 'c' -> evalByrdParamCircleSeparator args
     _                                               -> evalByrdParamHyperSeparator '/' args
 
 evalByrdParamSeparator :: Int -> [Value] -> Eval ()
@@ -407,19 +634,21 @@ evalByrdParamSeparator cnt _ = do
       throwLutuError $ "The separator parameters for 'hyY" ++ suffix ++ "' must all be > 0.") paramsSimp
   when (cnt > 1 && last paramsSimp == i1) $
     throwLutuError "Suboptimal: trailing 1 in Bird separator is redundant; use fewer parameters instead."
+  m <- getCurrMorpheme
+  let pfx = if take 2 m == "cy" then "cy" else "hy"
   case paramsSimp of
     [paramSimp] | isInteger paramSimp && getIntegerValue paramSimp <= 10 ->
       let n = getIntegerValue paramSimp
-          opt = if n == 1 then "hy"
+          opt = if n == 1 then pfx
                 else case lookup n [ (val, ch) | (ch, val) <- legionLevelVowels ] of
-                       Just ch -> "hy" ++ [ch]
-                       Nothing -> "hy"
-      in throwLutuError $ "Suboptimal: use '" ++ opt ++ "' instead of 'hyY' for separator level <= 10."
+                       Just ch -> pfx ++ [ch]
+                       Nothing -> pfx
+      in throwLutuError $ "Suboptimal: use '" ++ opt ++ "' instead of '" ++ pfx ++ "Y' for separator level <= 10."
     [VInt l1, VInt l2] | l1 >= 1 && l1 <= 10 && l2 >= 2 && l2 <= 10 ->
       case (lookup l1 [ (val, ch) | (ch, val) <- legionLevelVowels ], lookup l2 [ (val, ch) | (ch, val) <- legionLevelVowels ]) of
         (Just v1, Just v2) ->
           let v2' = if v1 == v2 then 'y' else v2
-          in throwLutuError $ "Suboptimal: use 'hy" ++ [v1, v2'] ++ "' instead of 'hyYu' for separator entries <= 10."
+          in throwLutuError $ "Suboptimal: use '" ++ pfx ++ [v1, v2'] ++ "' instead of '" ++ pfx ++ "Yu' for separator entries <= 10."
         _ -> pure ()
     [VInt l1, VInt l2, VInt l3] | l1 >= 1 && l1 <= 10 && l2 >= 1 && l2 <= 10 && l3 >= 2 && l3 <= 10 ->
       case (lookup l1 [ (val, ch) | (ch, val) <- legionLevelVowels ], lookup l2 [ (val, ch) | (ch, val) <- legionLevelVowels ], lookup l3 [ (val, ch) | (ch, val) <- legionLevelVowels ]) of
@@ -428,18 +657,21 @@ evalByrdParamSeparator cnt _ = do
                   else if v1 == v2        then [v1, 'y', v3]
                   else if v2 == v3        then [v1, v2, 'y']
                   else                         [v1, v2, v3]
-          in throwLutuError $ "Suboptimal: use 'hy" ++ s ++ "' instead of 'hyYa' for separator entries <= 10."
+          in throwLutuError $ "Suboptimal: use '" ++ pfx ++ s ++ "' instead of '" ++ pfx ++ "Ya' for separator entries <= 10."
         _ -> pure ()
     _ -> pure ()
   modifyEnv $ \fr -> fr { workingSeq = prevWs ++ [VSep paramsSimp], workingSeqCount = length prevWs + 1 }
 
 concludeSeparatorSubexpression :: [Value] -> Eval ()
 concludeSeparatorSubexpression _ = do
+  m <- getCurrMorpheme
+  let closerName = if take 2 m == "vY" then "vY" else "hY"
+      pfx = "hy"
   stMaster <- get
   let fs = getFrameStack stMaster
       lfs = length fs
   when (lfs < 2) $
-    throwLutuError "The separator subexpression closer 'hY' requires an open subexpression (e.g. opened by 'bo' or a capitalized morpheme)."
+    throwLutuError $ "The separator subexpression closer '" ++ closerName ++ "' requires an open subexpression (e.g. opened by 'bo' or a capitalized morpheme)."
   resPre <- checkToStripHOFromPendingValues False
   subTerms <- case resPre of
                 Just ho -> do
@@ -452,13 +684,11 @@ concludeSeparatorSubexpression _ = do
                   processPendingValue True
                   currFr <- getCurrentFrame
                   let wsCurr = workingSeq currFr
-                      sepIndices = [idx | (idx, v) <- zip [0..] wsCurr, isDimSep v]
+                      sepIndices = [idx | (idx, v) <- zip [(0 :: Int)..] wsCurr, isDimSep v]
                   if not (null sepIndices) && all (>= 1) sepIndices && length wsCurr >= 2
                     then do
                       let hasConsecBirdSeps (v1:v2:rest) = (isBirdSep v1 && isBirdSep v2) || hasConsecBirdSeps (v2:rest)
                           hasConsecBirdSeps _            = False
-                          isBirdSep (VSep lvls)          = not (any isDimSep lvls)
-                          isBirdSep _                    = False
                       when (hasConsecBirdSeps wsCurr) $
                         throwLutuError "In Bird's Array Notation, consecutive dimensional separators without an intervening entry are not allowed."
                       case reverse wsCurr of
@@ -473,26 +703,26 @@ concludeSeparatorSubexpression _ = do
                       pure [VArNo wsFinal BAN]
                     else pure wsCurr
   when (null subTerms) $
-    throwLutuError "Empty subexpression for separator morpheme 'hY'."
+    throwLutuError $ "Empty subexpression for separator morpheme '" ++ closerName ++ "'."
   subTermsSimp <- mapM simplifyEval subTerms
   mapM_ (\v -> do
     pos <- isPositiveValue v
     when (not pos) $
-      throwLutuError "All terms in a Bird separator ('hY') must be > 0.") subTermsSimp
+      throwLutuError $ "All terms in a Bird separator ('" ++ closerName ++ "') must be > 0.") subTermsSimp
   when (length subTermsSimp > 1 && last subTermsSimp == i1 && not (any isDimSep subTermsSimp)) $
-    throwLutuError "Suboptimal: trailing 1 in Bird separator is redundant; omit the trailing 1 in 'hY' subexpression."
+    throwLutuError $ "Suboptimal: trailing 1 in Bird separator is redundant; omit the trailing 1 in '" ++ closerName ++ "' subexpression."
   case subTermsSimp of
     [VInt 1] ->
-      throwLutuError "Suboptimal: use 'hy' instead of '(1)' in 'hY' subexpression."
+      throwLutuError $ "Suboptimal: use '" ++ pfx ++ "' instead of '(1)' in '" ++ closerName ++ "' subexpression."
     [VInt n] | n >= 2 && n <= 10 ->
       case lookup n [ (val, ch) | (ch, val) <- legionLevelVowels ] of
-        Just ch -> throwLutuError $ "Suboptimal: use 'hy" ++ [ch] ++ "' instead of 'hY' subexpression for separator level <= 10."
+        Just ch -> throwLutuError $ "Suboptimal: use '" ++ pfx ++ [ch] ++ "' instead of '" ++ closerName ++ "' subexpression for separator level <= 10."
         Nothing -> pure ()
     [VInt l1, VInt l2] | l1 >= 1 && l1 <= 10 && l2 >= 2 && l2 <= 10 ->
       case (lookup l1 [ (val, ch) | (ch, val) <- legionLevelVowels ], lookup l2 [ (val, ch) | (ch, val) <- legionLevelVowels ]) of
         (Just v1, Just v2) ->
           let v2' = if v1 == v2 then 'y' else v2
-          in throwLutuError $ "Suboptimal: use 'hy" ++ [v1, v2'] ++ "' instead of 'hY' subexpression for 2-entry separator with entries <= 10."
+          in throwLutuError $ "Suboptimal: use '" ++ pfx ++ [v1, v2'] ++ "' instead of '" ++ closerName ++ "' subexpression for 2-entry separator with entries <= 10."
         _ -> pure ()
     [VInt l1, VInt l2, VInt l3] | l1 >= 1 && l1 <= 10 && l2 >= 1 && l2 <= 10 && l3 >= 2 && l3 <= 10 ->
       case (lookup l1 [ (val, ch) | (ch, val) <- legionLevelVowels ], lookup l2 [ (val, ch) | (ch, val) <- legionLevelVowels ], lookup l3 [ (val, ch) | (ch, val) <- legionLevelVowels ]) of
@@ -501,7 +731,7 @@ concludeSeparatorSubexpression _ = do
                   else if v1 == v2        then [v1, 'y', v3]
                   else if v2 == v3        then [v1, v2, 'y']
                   else                         [v1, v2, v3]
-          in throwLutuError $ "Suboptimal: use 'hy" ++ s ++ "' instead of 'hY' subexpression for 3-entry separator with entries <= 10."
+          in throwLutuError $ "Suboptimal: use '" ++ pfx ++ s ++ "' instead of '" ++ closerName ++ "' subexpression for 3-entry separator with entries <= 10."
         _ -> pure ()
     _ -> pure ()
   let nfs = tail fs
@@ -510,7 +740,7 @@ concludeSeparatorSubexpression _ = do
   parentWs <- workingSeq <$> getEnv id
   let isTopLevel = lfs == 2
   when (isTopLevel && length parentWs < 2) $
-    throwLutuError "A dimensional separator ('hY') requires at least 2 preceding array entries."
+    throwLutuError $ "A dimensional separator ('" ++ closerName ++ "') requires at least 2 preceding array entries."
   when (not isTopLevel && length parentWs < 1) $
     throwLutuError "A nested separator in BAN requires at least 1 preceding array entry."
   let sepVal = VSep subTermsSimp
@@ -518,11 +748,12 @@ concludeSeparatorSubexpression _ = do
 
 concludeAngleSeparatorSubexpression :: [Value] -> Eval ()
 concludeAngleSeparatorSubexpression _ = do
+  let closerName = "cyaY"
   stMaster <- get
   let fs = getFrameStack stMaster
       lfs = length fs
   when (lfs < 2) $
-    throwLutuError "The angle-bracketed separator subexpression closer 'gY' requires an open subexpression."
+    throwLutuError $ "The angle-bracketed separator subexpression closer '" ++ closerName ++ "' requires an open subexpression."
   resPre <- checkToStripHOFromPendingValues False
   subTerms <- case resPre of
                 Just ho -> do
@@ -536,30 +767,169 @@ concludeAngleSeparatorSubexpression _ = do
                   currFr <- getCurrentFrame
                   pure (workingSeq currFr)
   when (null subTerms) $
-    throwLutuError "Empty subexpression for angle-bracketed separator morpheme 'gY'."
+    throwLutuError $ "Empty subexpression for angle-bracketed separator morpheme '" ++ closerName ++ "'."
   subTermsSimp <- mapM simplifyEval subTerms
   mapM_ (\v -> do
     pos <- isPositiveValue v
     when (not pos) $
-      throwLutuError "All terms in an angle-bracketed separator ('gY') must be > 0.") subTermsSimp
+      throwLutuError ("All terms in an angle-bracketed separator ('" ++ closerName ++ "') must be > 0.")) subTermsSimp
   let nfs = tail fs
   modify (\s -> updateFrameStack s nfs)
   processPendingValue False
   parentWs <- workingSeq <$> getEnv id
   let isTopLevel = lfs == 2
   when (isTopLevel && length parentWs < 2) $
-    throwLutuError "An angle-bracketed separator ('gY') requires at least 2 preceding array entries."
+    throwLutuError ("An angle-bracketed separator ('" ++ closerName ++ "') requires at least 2 preceding array entries.")
   when (not isTopLevel && length parentWs < 1) $
     throwLutuError "A nested angle-bracketed separator requires at least 1 preceding array entry."
   let sepVal = VAngleSep subTermsSimp
   modifyEnv $ \fr -> fr { workingSeq = workingSeq fr ++ [sepVal], workingSeqCount = workingSeqCount fr + 1 }
 
+concludeCircleSeparatorSubexpression :: [Value] -> Eval ()
+concludeCircleSeparatorSubexpression _ = do
+  stMaster <- get
+  let fs = getFrameStack stMaster
+      lfs = length fs
+  when (lfs < 2) $
+    throwLutuError "The circle separator subexpression closer 'cyi' requires an open subexpression."
+  resPre <- checkToStripHOFromPendingValues False
+  subTerms <- case resPre of
+                Just ho -> do
+                  processPendingValue True
+                  resHO <- applyHO ho
+                  case resHO of
+                    Right r -> pure [r]
+                    Left e  -> throwLutuError e
+                Nothing -> do
+                  processPendingValue True
+                  currFr <- getCurrentFrame
+                  let wsCurr = workingSeq currFr
+                      sepIndices = [idx | (idx, v) <- zip [(0 :: Int)..] wsCurr, isDimSep v]
+                  if not (null sepIndices) && all (>= 1) sepIndices && length wsCurr >= 2
+                    then do
+                      let hasConsecBirdSeps (v1:v2:rest) = (isBirdSep v1 && isBirdSep v2) || hasConsecBirdSeps (v2:rest)
+                          hasConsecBirdSeps _            = False
+                      when (hasConsecBirdSeps wsCurr) $
+                        throwLutuError "In Bird's Array Notation, consecutive dimensional separators without an intervening entry are not allowed."
+                      case reverse wsCurr of
+                        (VInt 2 : sep : _) | isDimSep sep ->
+                          throwLutuError "Specifying '2' ('da') after a dimensional separator at the end of a Bowers or Bird array is suboptimal and should be omitted."
+                        _ -> pure ()
+                      let wsFinal = if isDimSep (last wsCurr) then wsCurr ++ [i2] else wsCurr
+                      when (any (\v -> isInteger v && getIntegerValue v <= 0) wsFinal) $
+                        throwLutuError "In BEAF / Bird Array Notation, all terms must be > 0."
+                      when (last wsFinal == i1) $
+                        throwLutuError "In BEAF / Bird Array Notation, trailing 1s are suboptimal and should be omitted."
+                      pure [VArNo wsFinal BAN]
+                    else pure wsCurr
+  when (null subTerms) $
+    throwLutuError "Empty subexpression for circle separator morpheme 'cyi'."
+  subTermsSimp <- mapM simplifyEval subTerms
+  mapM_ (\v -> do
+    pos <- isPositiveValue v
+    when (not pos) $
+      throwLutuError "All terms in a circle separator ('cyi') must be > 0.") subTermsSimp
+  let nfs = tail fs
+  modify (\s -> updateFrameStack s nfs)
+  processPendingValue False
+  parentWs <- workingSeq <$> getEnv id
+  let isTopLevel = lfs == 2
+  when (isTopLevel && length parentWs < 2) $
+    throwLutuError "A circle separator ('cyi') requires at least 2 preceding array entries."
+  when (not isTopLevel && length parentWs < 1) $
+    throwLutuError "A nested circle separator requires at least 1 preceding array entry."
+  let sepVal = if subTermsSimp == [VInt 1] then VCircleSep 1 [] else VCircleSep 1 subTermsSimp
+  modifyEnv $ \fr -> fr { workingSeq = workingSeq fr ++ [sepVal], workingSeqCount = workingSeqCount fr + 1 }
+
+concludeOrEvalCircle :: [Value] -> Eval ()
+concludeOrEvalCircle args = do
+  stMaster <- get
+  let fs = getFrameStack stMaster
+      lfs = length fs
+  if lfs >= 2
+    then concludeCircleSeparatorSubexpression args
+    else evalCircleSeparator 1 args
+
+concludeGeometricSeparatorSubexpression :: GeometricShape -> [Value] -> Eval ()
+concludeGeometricSeparatorSubexpression shape _ = do
+  stMaster <- get
+  let fs = getFrameStack stMaster
+      lfs = length fs
+  when (lfs < 2) $
+    throwLutuError $ "The " ++ shapeSymbol shape ++ " separator subexpression closer requires an open subexpression."
+  resPre <- checkToStripHOFromPendingValues False
+  subTerms <- case resPre of
+                Just ho -> do
+                  processPendingValue True
+                  resHO <- applyHO ho
+                  case resHO of
+                    Right r -> pure [r]
+                    Left e  -> throwLutuError e
+                Nothing -> do
+                  processPendingValue True
+                  currFr <- getCurrentFrame
+                  let wsCurr = workingSeq currFr
+                      sepIndices = [idx | (idx, v) <- zip [(0 :: Int)..] wsCurr, isDimSep v]
+                  if not (null sepIndices) && all (>= 1) sepIndices && length wsCurr >= 2
+                    then do
+                      let hasConsecBirdSeps (v1:v2:rest) = (isBirdSep v1 && isBirdSep v2) || hasConsecBirdSeps (v2:rest)
+                          hasConsecBirdSeps _            = False
+                      when (hasConsecBirdSeps wsCurr) $
+                        throwLutuError "In Bird's Array Notation, consecutive dimensional separators without an intervening entry are not allowed."
+                      case reverse wsCurr of
+                        (VInt 2 : sep : _) | isDimSep sep ->
+                          throwLutuError "Specifying '2' ('da') after a dimensional separator at the end of a Bowers or Bird array is suboptimal and should be omitted."
+                        _ -> pure ()
+                      let wsFinal = if isDimSep (last wsCurr) then wsCurr ++ [i2] else wsCurr
+                      when (any (\v -> isInteger v && getIntegerValue v <= 0) wsFinal) $
+                        throwLutuError "In BEAF / Bird Array Notation, all terms must be > 0."
+                      when (last wsFinal == i1) $
+                        throwLutuError "In BEAF / Bird Array Notation, trailing 1s are suboptimal and should be omitted."
+                      pure [VArNo wsFinal BAN]
+                    else pure wsCurr
+  when (null subTerms) $
+    throwLutuError $ "Empty subexpression for " ++ shapeSymbol shape ++ " separator morpheme."
+  subTermsSimp <- mapM simplifyEval subTerms
+  mapM_ (\v -> do
+    if v == VSegmentSep then pure ()
+    else do
+      pos <- isPositiveValue v
+      when (not pos) $
+        throwLutuError $ "All terms in a " ++ shapeSymbol shape ++ " separator must be > 0.") subTermsSimp
+  let nfs = tail fs
+  modify (\s -> updateFrameStack s nfs)
+  processPendingValue False
+  parentWs <- workingSeq <$> getEnv id
+  let isTopLevel = lfs == 2
+  when (isTopLevel && length parentWs < 2) $
+    throwLutuError $ "A " ++ shapeSymbol shape ++ " separator requires at least 2 preceding array entries."
+  when (not isTopLevel && length parentWs < 1) $
+    throwLutuError $ "A nested " ++ shapeSymbol shape ++ " separator requires at least 1 preceding array entry."
+  let sepVal = if shape == CircleShape
+               then (if subTermsSimp == [VInt 1] then VCircleSep 1 [] else VCircleSep 1 subTermsSimp)
+               else (if subTermsSimp == [VInt 1] then VGeometricSep shape 1 [] else VGeometricSep shape 1 subTermsSimp)
+  modifyEnv $ \fr -> fr { workingSeq = workingSeq fr ++ [sepVal], workingSeqCount = workingSeqCount fr + 1 }
+
+concludeOrEvalGeometric :: GeometricShape -> [Value] -> Eval ()
+concludeOrEvalGeometric shape args = do
+  stMaster <- get
+  let fs = getFrameStack stMaster
+      lfs = length fs
+  if lfs >= 2
+    then concludeGeometricSeparatorSubexpression shape args
+    else evalGeometricSeparator shape 1 args
+
+evalSegmentSeparator :: [Value] -> Eval ()
+evalSegmentSeparator _ = do
+  processPendingValue False
+  modifyEnv $ \fr -> fr { workingSeq = workingSeq fr ++ [VSegmentSep], workingSeqCount = workingSeqCount fr + 1 }
+
 concludeAlternatingSubexpression :: [Value] -> Eval ()
 concludeAlternatingSubexpression args = do
   lM <- getActualLastMorpheme
   case lM of
-    Just m | not (null m) && toLower (head m) == 'g' -> concludeAngleSeparatorSubexpression args
-    _                                               -> concludeSeparatorSubexpression args
+    Just m | not (null m) && (m == "cyi" || m == "cYi") -> concludeCircleSeparatorSubexpression args
+    _                                                   -> concludeSeparatorSubexpression args
 
 evalArrayParens :: [Value] -> Eval ()
 evalArrayParens _ = do
@@ -577,16 +947,14 @@ equalCheck _         _  = False
 
 -- this logic can be expanded ZZZ
 isNarrowRange :: Value -> Bool
-isNarrowRange (VRng (Just b) e i _ f _) = if isInteger b && isInteger e && isInteger i 
-                                          then if f
-                                               then abs (eI - bI) < iI
-                                               else (div high low) < iI
-                                          else False
-                                          where (bI, eI, iI) = (getIntegerValue e, getIntegerValue b, getIntegerValue i)
-                                                (low, high)  = if bI < eI then (bI, eI) else (eI, bI)
-
-isNarrowRange (VRng _        _ _ _ _ _) = False
-isNarrowRange v                         = error $ "Logic Error: isNarrowRange function called with non-range: " ++ show v 
+isNarrowRange (VRng rd) = case (rngStart rd, rngEnd rd, rngStep rd) of
+  (Just (VInt bI), VInt eI, VInt iI) ->
+    if rngKind rd == ArithmeticRange
+    then abs (eI - bI) < iI
+    else let (low, high) = if bI < eI then (bI, eI) else (eI, bI)
+         in if low > 0 then (div high low) < iI else False
+  _ -> False
+isNarrowRange _ = False 
 
 -- This must be modified to reach back into nonSimpleValues and change them as well
 -- Also, what about saving unfinished range variables?  Should that be disallowed?
@@ -599,32 +967,47 @@ setMissingHyperOpForRanges h = do
                                      ns = nonSimpleValues fr
 
                                  (ws', ns') <- (\(a,b) -> (reverse a, reverse b)) <$> fARs (reverse ws) (reverse ns) upb
-                                 let (wsFinal, nsFinal) = combineRanges ws' ns'
+                                 let (wsFinal, nsFinal) = combineRanges ws ws' ns'
                                  modifyEnv $ \fr' -> fr' { workingSeq      = wsFinal 
                                                          , nonSimpleValues = nsFinal}  
                                  pure wsFinal                    
   where
-    combineRanges xs nsv =
-      let ranges = [r | r@(VRng {}) <- xs]
-      in if length ranges >= 2 && length ranges == length xs
-         then let allTerms = concatMap getRangeTerms ranges
-                  combinedVHO = VHO allTerms h
-              in ([combinedVHO], nsv ++ [combinedVHO])
+    combineRanges preWs xs nsv =
+      let wasUnboundRng (VRng rd) = case rngHyperOp rd of
+                                      Nothing -> True
+                                      Just (oh, _, _) -> oh == hyperOpPlaceHolder
+          wasUnboundRng _         = False
+          isNonFactRng (VRng rd)  = not (isFactorial (VRng rd))
+          isNonFactRng _          = False
+          isEligible p x          = wasUnboundRng p && isNonFactRng x
+          isScalar (VInt _)       = True
+          isScalar _              = False
+          eligibleFlags           = zipWith isEligible preWs xs
+          hasEligibleRng          = or eligibleFlags
+      in if hasEligibleRng && length xs >= 2 && length preWs == length xs
+            && all (\(u, v) -> u || isScalar v) (zip eligibleFlags xs)
+         then
+           let allTerms = concatMap getRangeTerms xs
+               combinedVal = if any isEllipsis allTerms || (length allTerms >= 7 && h >= hoExp)
+                             then VChain allTerms [h]
+                             else VHO allTerms h
+           in ([combinedVal], nsv ++ [combinedVal])
          else (xs, nsv)
 
-    getRangeTerms (VRng (Just b) e i _ _ (Just (_, tl, _)))
-      | isInteger b, isInteger e, isInteger i, getIntegerValue e - getIntegerValue b >= 4 =
-          let bI = getIntegerValue b
-              eI = getIntegerValue e
-          in [VInt bI, VInt (bI + 1), VInt (bI + 2), ellipsis, VInt (eI - 1), VInt eI]
-      | not (null tl) = tl
-      | otherwise = [b, e]
-    getRangeTerms (VRng (Just b) e i _ _ _)
-      | isInteger b, isInteger e, isInteger i, getIntegerValue e - getIntegerValue b >= 4 =
-          let bI = getIntegerValue b
-              eI = getIntegerValue e
-          in [VInt bI, VInt (bI + 1), VInt (bI + 2), ellipsis, VInt (eI - 1), VInt eI]
-      | otherwise = [b, e]
+    getRangeTerms (VRng rd) =
+      let effectiveStart = fromMaybe (rangeDefaultStart rd) (rngStart rd)
+      in case (effectiveStart, rngEnd rd, rngStep rd, rngKind rd) of
+        (VInt bI, VInt eI, VInt 1, ArithmeticRange)
+          | eI - bI >= 4 -> [VInt bI, VInt (bI + 1), ellipsis, VInt eI]
+          | bI <= eI     -> [VInt v | v <- [bI .. eI]]
+          | bI - eI >= 4 -> [VInt bI, VInt (bI - 1), ellipsis, VInt eI]
+          | otherwise    -> [VInt v | v <- [bI, bI - 1 .. eI]]
+        _ -> case rngHyperOp rd of
+          Just (_, tl, _) | not (null tl) -> tl
+          _ -> case rangeToValues 5000 rd of
+            Just terms -> terms
+            Nothing    -> [rngEnd rd]
+    getRangeTerms (VList xs) = xs
     getRangeTerms v = [v]
 
     fARs :: [Value] -> [Value] -> Int -> Eval ([Value], [Value])
@@ -644,24 +1027,25 @@ setMissingHyperOpForRanges h = do
                                        vals' <- mapM (fmap fst . fR u) vals
                                        (level', _) <- fR u level
                                        pure (VHO vals' level', True)
-    fR _ (VRng (Just b) _ step (Just n) _ _) | step == i0 || isZero step =
+    fR _ (VRng rd) | rngStep rd == i0 || isZero (rngStep rd), Just b <- rngStart rd, Just n <- rngTermCount rd =
       pure (VHO [b, n] (addHOLevel h 1), True)
-    fR u (VRng mb e i n f mh) = do
-                                  mb' <- traverse (fmap fst . fR u) mb
-                                  (e', _) <- fR u e
-                                  (i', _) <- fR u i
-  
-                                  mh' <- traverse (\(h', tl, uf) -> do
-                                                                      (h'', _) <- fR u h'
-                                                                      pure (h'', tl, uf))
-                                                                      mh
-                                  v <-  case mh' of
-                                          Nothing                                    -> case mb' of
-                                                                                          Just _  -> setRangeRep mb' e' i' f (Just h) u 
-                                                                                          Nothing -> setRangeRep (Just $ dfltBgn i' f) e' i' f (Just h) u
-                                          Just (h', r, q) | h' == hyperOpPlaceHolder -> pure $ VRng mb' e' i' n f (Just (h, r, q)) -- Set the hyperoperation for a fixed range
-                                                          | otherwise                -> pure $ VRng mb' e' i' n f mh'
-                                  pure (v, True)
+    fR u (VRng rd) = do
+      mb' <- traverse (fmap fst . fR u) (rngStart rd)
+      (e', _) <- fR u (rngEnd rd)
+      (i', _) <- fR u (rngStep rd)
+
+      mh' <- traverse (\(h', tl, uf) -> do
+                          (h'', _) <- fR u h'
+                          pure (h'', tl, uf))
+                      (rngHyperOp rd)
+      let isAp = rngKind rd == ArithmeticRange
+      v <- case mh' of
+             Nothing -> case mb' of
+                          Just _  -> setRangeRep mb' e' i' isAp (Just h) u 
+                          Nothing -> setRangeRep (Just $ dfltBgn i' isAp) e' i' isAp (Just h) u
+             Just (h', r, q) | h' == hyperOpPlaceHolder -> pure $ VRng (rd { rngStart = mb', rngEnd = e', rngStep = i', rngHyperOp = Just (h, r, q) })
+                             | otherwise                -> pure $ VRng (rd { rngStart = mb', rngEnd = e', rngStep = i', rngHyperOp = mh' })
+      pure (v, True)
     fR _ v                   = pure (v, True)
 
     dfltBgn s f = case (h, f) of
@@ -670,12 +1054,12 @@ setMissingHyperOpForRanges h = do
                     (VInt 2, _    ) -> i1 -- factorial and otherwise setup
                     _               -> i2
 
-    validate v  = case v of
-                    VRng (Just b) e i _ _ (Just _) | isInteger b, isInteger e, isHyperExpr i
-                                                     -> throwLutuError $ "Range req'd: " ++ show b ++ " to " ++ show e ++ " with absurd increment: " ++ show i
-                                                   | isNarrowRange v
-                                                     -> throwLutuError $ "Range too narrow to be optimal: from " ++ show b ++ " to " ++ show e ++ " with increment: " ++ show i
-                    _                                -> pure () --throwLutuError $ "Unexpected value when validating range value: " ++ show v
+    validate (VRng rd)
+      | Just b <- rngStart rd, isInteger b, isInteger (rngEnd rd), isHyperExpr (rngStep rd) =
+          throwLutuError $ "Range req'd: " ++ show b ++ " to " ++ show (rngEnd rd) ++ " with absurd increment: " ++ show (rngStep rd)
+      | isNarrowRange (VRng rd) =
+          throwLutuError $ "Range too narrow to be optimal: from " ++ show (rngStart rd) ++ " to " ++ show (rngEnd rd) ++ " with increment: " ++ show (rngStep rd)
+    validate _  = pure ()
 
     replaceFirst :: Eq a => a -> a -> [a] -> [a]
     replaceFirst old new = go
@@ -690,10 +1074,10 @@ setRangeRep b' e i f h' u =
     debugState $ "Setting Range Rep with b = " ++ show b' ++ ", e = " ++ show e ++ ", i = " ++ show i ++ ", f = " ++ show f ++ ", h = " ++ show h' ++ ", u = " ++ show u
     case (b', h') of
       (Just b, Just h) | h == hoMult, b == i1, i == i1, f == True 
-                         -> pure $ VRng b' e i Nothing f (Just (h, [], True)) -- no need for values with factorial rep
+                         -> pure $ VRng (RangeDef b' e i Nothing ArithmeticRange (Just (h, [], True))) -- no need for values with factorial rep
 
                        | h == hoMult, e == i1, i == i1, f == True -- flip the beginning and end
-                         -> pure $ VRng (Just e) b i Nothing f (Just (h, [], True)) -- no need ...
+                         -> pure $ VRng (RangeDef (Just e) b i Nothing ArithmeticRange (Just (h, [], True))) -- no need ...
 
                        | f,     isB, isE, isI, i /= i1 
                          -> implGen (VInt $ eI + (if bI < eI then -m else m)) False -- correct end of range value
@@ -720,6 +1104,11 @@ setRangeRep b' e i f h' u =
                          -> do 
                               debugState $ "Setting Range Rep with gple = " ++ show gple
                               implGen (VHO [b, VHO [i, gple] hoExp] hoMult) False
+
+                       | f, isE, isI, iI > 0, Just r <- valueMod b iI
+                       , valueLowerBoundCap (eI + 1) b > Just eI
+                         -> let diff = (r - eI) `mod` iI
+                            in implGen (VInt (eI + diff)) False
 
                        | otherwise
                          -> implGen e (i /= i1) -- can't determine with certainty correct end of range at this time
@@ -764,11 +1153,14 @@ setRangeRep b' e i f h' u =
                                                         simplifiedTerms <- mapM liftResult terms
                                                         -- Take terms while they're not equal to the simplified end
                                                         let finalTerms = takeWhile (\t -> isEllipsis t || c t endSimplified) simplifiedTerms 
-                                                            fT'        = finalTerms ++ [if ((isEllipsis (last finalTerms)) || (c (last finalTerms) endSimplified)) && 
-                                                                                           (length finalTerms == length simplifiedTerms)
-                                                                                        then endSimplified else (simplifiedTerms !! (length finalTerms))]
+                                                            fT'        = case finalTerms of
+                                                                           [] -> [start, endSimplified]
+                                                                           _  -> finalTerms ++ [if ((isEllipsis (last finalTerms)) || (c (last finalTerms) endSimplified)) && 
+                                                                                                   (length finalTerms == length simplifiedTerms)
+                                                                                                then endSimplified else (simplifiedTerms !! (length finalTerms))]
                                                             eS'        = last fT'
-                                                        pure $ VRng (Just $ head $ fT') eS' i Nothing f (Just (h, fT', uf))
+                                                            rKind      = if f then ArithmeticRange else GeometricRange
+                                                        pure $ VRng (RangeDef (Just $ head fT') eS' i Nothing rKind (Just (h, fT', uf)))
                                                       where (op, oppOp) = case (start < end, f) of
                                                                             (True,  True)  -> (hoAdd,  hoAdd) -- ZZZ: Verify
                                                                             (True,  False) -> (hoMult, hoMult)
@@ -812,13 +1204,26 @@ processPendingValueAndApplyHO checkToStripFlag = do
                            processPendingValue True
                            fr <- getCurrentFrame
                            let ws = workingSeq fr
-                           ho <- if hasPolyConstructor fr && length ws >= 2
-                                 then do
-                                   modifyEnv $ \f -> f { hasPolyConstructor = False }
-                                   pure (VLegn True (VInt 1) (VInt 1))
-                                 else getIdentifier defaultHOLevelVarName 1 -- ZZZ: based on length?
-                           debugState $ "Apply Default HO: " ++ show ho
-                           applyHO ho
+                           isRaw <- getRawListMode
+                           case (isRaw && checkToStripFlag, ws) of
+                             (True, [VRng rd]) -> pure $ Right $ case rangeToValues 5000 rd of
+                               Just xs -> VList xs
+                               Nothing -> VRng rd
+                             (True, [VList xs]) -> pure $ Right (VList xs)
+                             (True, [VDivSeq fs off cnt]) -> pure $ Right $
+                               if cnt <= 5000 then VList (divSeqToValues fs off cnt) else VDivSeq fs off cnt
+                             (True, [VPrimeSeq off cnt]) -> pure $ Right $
+                               if cnt <= 5000 then VList (primeSeqToValues off cnt) else VPrimeSeq off cnt
+                             _ -> do
+                               ho <- if hasPolyConstructor fr && length ws >= 2 && not (null ws) && isXExpr (head ws)
+                                     then do
+                                       modifyEnv $ \f -> f { hasPolyConstructor = False }
+                                       pure (VLegn True (VInt 1) (VInt 1))
+                                     else if length ws >= 2 && isFactorial (last ws)
+                                     then pure hoMult
+                                     else getIdentifier defaultHOLevelVarName 1 -- ZZZ: based on length?
+                               debugState $ "Apply Default HO: " ++ show ho
+                               applyHO ho
               Just ho -> do
                            processPendingValue True
                            debugState $ "Apply HO: " ++ show ho
@@ -830,22 +1235,53 @@ processPendingValueAndApplyHO checkToStripFlag = do
 -- Note: Now there is possible both a new LutuExpr (string) and optimize the value returned.  Handle these as two different dimensions
 --       for the time being
 -------------------------------------------------------
-verifyValidity :: Result Value -> Eval (Result Value)             
-verifyValidity res = case res of
+containsMalformedList :: Bool -> Value -> Bool
+containsMalformedList allowComplexInList val = case val of
+  VHO xs h     -> (any isVList xs && any (not . isVList) xs) || isVList h || any (containsMalformedList False) xs || containsMalformedList False h
+  VWeakHO xs h -> (any isVList xs && any (not . isVList) xs) || isVList h || any (containsMalformedList False) xs || containsMalformedList False h
+  VList xs     -> (not allowComplexInList && any isComplexHyper xs) || any (containsMalformedList allowComplexInList) xs
+  VChain bs hs -> any isVList bs || any isVList hs || any (containsMalformedList False) bs || any (containsMalformedList False) hs
+  _            -> False
+  where isVList (VList {}) = True
+        isVList _          = False
+        isComplexHyper (VHO {})     = True
+        isComplexHyper (VWeakHO {}) = True
+        isComplexHyper (VChain {})  = True
+        isComplexHyper _            = False
+
+verifyValidity :: (Int -> String -> Eval (Result Value)) -> Result Value -> Eval (Result Value)
+verifyValidity roundTripEval res = case res of
                        Left _  -> pure res                                    
                        Right v -> do
-                                    stMaster <- get
-                                    let isLegnLevelVal (VHO _ (VLegn _ (VInt 1) (VInt 1))) = False
-                                        isLegnLevelVal (VHO _ (VLegn {}))                 = True
-                                        isLegnLevelVal (VLegn _ (VInt 1) (VInt 1))         = False
-                                        isLegnLevelVal (VLegn {})                         = True
-                                        isLegnLevelVal _                                  = False
-                                        realUB                                            = powerUBForEvalSave stMaster
-                                    -- Comment out optimizations for legion level morphemes
-                                    if isLegnLevelVal v
-                                      then pure $ higherSimplify v False realUB
-                                      else do
-                                        let (mS, mV) = convertValueToLutuExpr v
+                         stMaster <- get
+                         let toks = getTokens stMaster
+                             isRaw = rawListMode stMaster
+                             allowComplexInTopList = isRaw || any (`elem` ["me", "dO", "kU", "nU", "xU", "ge", "gE", "de", "dE", "ne", "lo", "ke", "rA", "bO", "sY"]) toks
+                         if containsMalformedList allowComplexInTopList v
+                           then pure $ Left "Malformed or unsupported expression: raw bracketed list in result."
+                           else do
+                             let isLegnLevelVal (VHO _ (VLegn _ (VInt 1) (VInt 1))) = False
+                                 isLegnLevelVal (VHO _ (VLegn {}))                 = True
+                                 isLegnLevelVal (VLegn _ (VInt 1) (VInt 1))         = False
+                                 isLegnLevelVal (VLegn {})                         = True
+                                 isLegnLevelVal (VChain {})                        = True
+                                 isLegnLevelVal _                                  = False
+                                 realUB                                            = powerUBForEvalSave stMaster
+                                 isIterationTok t                                  = case t of
+                                                                                       (c:'i':rest) -> toLower c `elem` ("btlspv" :: String) && (null rest || all (`elem` ("aeiouyAEIOUY" :: String)) rest)
+                                                                                       _            -> False
+                                 isProceduralOp tok                                = tok `elem` [ "le", "de", "dE", "ge", "gE", "ne", "be", "bE", "fE", "pe", "fe", "so", "ri", "zi", "z", "za", "zu", "ze", "zo"
+                                                                                                   , "me", "qi", "q", "qa", "qe", "qA", "qE", "qI", "qu", "qU", "qY", "wa", "w", "wA", "we", "wE", "wi", "wI", "wu", "wo", "wO"
+                                                                                                   , "fo", "ku", "xe", "rE", "ga", "xo", "xu", "xa", "xA", "xE", "di", "mE"
+                                                                                                   , "cu", "cE", "bO", "wU", "rY", "zI", "ka", "sY", "rA", "pE", "ke" ]
+                                                                                     || isIterationTok tok
+                                 hasProceduralOp                                   = any isProceduralOp toks
+                             -- Comment out optimizations for legion level morphemes and procedural list/query operations
+                             if isRaw || isLegnLevelVal v || hasProceduralOp
+                               then pure $ higherSimplify v False realUB
+                               else do
+                                        let expr     = concat toks
+                                            (mS, mV) = convertValueToLutuExprWithin (length expr) v
                                             v'       = case mV of
                                                          Nothing -> v
                                                          Just nV -> nV
@@ -856,9 +1292,7 @@ verifyValidity res = case res of
                                                        pure $ higherSimplify v' False realUB
                                           Just r  -> do    
                                                        debugState $ "Verify Validity 3: v' = " ++ (show v')
-                                                       let toks  = getTokens stMaster
-                                                           expr  = concat toks         
-                                                           fF    = v /= v' -- force reevaluation if convert function returned an optimized value based on the exprssion
+                                                       let fF    = v /= v' -- force reevaluation if convert function returned an optimized value based on the exprssion
                                                        case () of
                                                          _ | length r > length expr -> pure $ higherSimplify v' fF realUB
                                                            | length r < length expr -> handleError v' expr r True fF realUB
@@ -867,6 +1301,13 @@ verifyValidity res = case res of
 
   where handleError v' expr r fewerFlag fF realUB = do
                                                       let v'' = higherSimplifyImpl v' fF realUB
+                                                      rtRes <- roundTripEval realUB r
+                                                      case rtRes of
+                                                        Left err ->
+                                                          throwLutuError $ "Bug in LutuRevEng: The result is: " ++ show v'' ++ ", and the suggested expression '" ++ r ++ "' failed to evaluate (" ++ err ++ ")."
+                                                        Right rtV | rtV /= v'' && simplify realUB v'' /= Right rtV ->
+                                                          throwLutuError $ "Bug in LutuRevEng: The result is: " ++ show v'' ++ ", BUT the suggested expression '" ++ r ++ "' evaluates to a different value: " ++ show rtV ++ "."
+                                                        _ -> pure ()
                                                       _ <- saveOffExprAndResult r (show v'')
                                                       throwLutuError $ "The result is: " ++ show v'' ++ ", BUT the expression '" ++ r ++ "' is better than the input: '" ++ 
                                                                      expr ++ "'" ++ (if fewerFlag then ", as it's fewer characters." else ".")
@@ -947,9 +1388,6 @@ checkToStripHOFromPendingValues valFlag = do
       eC   = explicitlyCombined fr
       mtch = wsC > 0 || seqm
       dnc  = ncm == DoNotCombine
-      isDimSep (VLegn False _ _) = True
-      isDimSep (VSep _)          = True
-      isDimSep _                 = False
 
   case () of
     _ | any isDimSep ws                                                                     -> do
@@ -963,6 +1401,13 @@ checkToStripHOFromPendingValues valFlag = do
           let ho = last cD
           modifyEnv $ \fr' -> fr' { combineDigits = init cD }
           debugState $ "CheckToStrip a Digit when processing an incomplete range"
+          pure $ Just $ VInt ho
+      | cDl == 1, [VList xs] <- ws, length xs >= 2                                          -> do
+          let ho = last cD
+          modifyEnv $ \fr' -> fr' { workingSeq = xs
+                                  , workingSeqCount = length xs
+                                  , combineDigits = init cD }
+          debugState "CheckToStrip a Digit after unpacking single VList"
           pure $ Just $ VInt ho
       | cDl == 1, wsL == 1                                                                  -> throwLutuError $ "Truncated digit used indicating a HO but there was only 1 value queued"
       | not mtch                                                                            -> do
@@ -995,19 +1440,27 @@ applyHO hyperOpLevel = do
   ws' <- setMissingHyperOpForRanges hyperOpLevel
 
   debugState $ "applyHO with " ++ show hyperOpLevel ++ " " ++ ", ws' length = " ++ show (length ws') ++ " and upb = " ++ show upb
-  let isDimSepVal (VLegn False _ _) = True
-      isDimSepVal (VSep _)          = True
-      isDimSepVal (VHyperSep _ _)   = True
-      isDimSepVal (VAngleSep _)     = True
-      isDimSepVal _                 = False
-      isBirdSepVal (VHyperSep _ _)  = True
-      isBirdSepVal (VAngleSep _)    = True
-      isBirdSepVal (VSep lvls)       = not (any isDimSepVal lvls)
-      isBirdSepVal _                 = False
+  let isDimSepVal (VLegn False _ _)     = True
+      isDimSepVal (VSep _)              = True
+      isDimSepVal (VHyperSep _ _ _)     = True
+      isDimSepVal (VAngleSep _)         = True
+      isDimSepVal (VCircleSep _ _)      = True
+      isDimSepVal (VGeometricSep _ _ _) = True
+      isDimSepVal (VBANOp _ _ _)        = True
+      isDimSepVal _                     = False
+      isBirdSepVal (VHyperSep _ _ _)     = True
+      isBirdSepVal (VAngleSep _)         = True
+      isBirdSepVal (VCircleSep _ _)      = True
+      isBirdSepVal (VGeometricSep _ _ _) = True
+      isBirdSepVal (VBANOp _ _ _)        = True
+      isBirdSepVal (VSep lvls)           = not (any isDimSepVal lvls)
+      isBirdSepVal _                     = False
       isLegnVal (VLegn {})          = True
       isLegnVal (VSep {})           = True
       isLegnVal (VHyperSep {})      = True
       isLegnVal (VAngleSep {})      = True
+      isLegnVal (VCircleSep {})     = True
+      isLegnVal (VGeometricSep {})  = True
       isLegnVal _                   = False
       hasConsecBirdSeps (v1:v2:rest) = (isBirdSepVal v1 && isBirdSepVal v2) || hasConsecBirdSeps (v2:rest)
       hasConsecBirdSeps _            = False
@@ -1018,7 +1471,7 @@ applyHO hyperOpLevel = do
           throwLutuError "Specifying '2' ('da') after a dimensional separator at the end of a Bowers or Bird array is suboptimal and should be omitted."
         _ -> pure ()
       let wsFinal = if isDimSepVal (last ws') then ws' ++ [i2] else ws'
-          sepIndices = [idx | (idx, v) <- zip [0..] wsFinal, isLegnVal v]
+          sepIndices = [idx | (idx, v) <- zip [(0 :: Int)..] wsFinal, isLegnVal v]
       when (any (< 2) sepIndices) $
         throwLutuError "In Bowers / Bird Array Notation, a dimensional separator must occur at position 3 or more."
       when (hasConsecBirdSeps wsFinal) $
@@ -1039,10 +1492,45 @@ applyHO hyperOpLevel = do
           throwLutuError "Only the first entry in a legion expression may contain 'X'."
         when (head ws' == VX) $
           throwLutuError "Suboptimal: Using 'X' ('xy') alone in a legion expression is redundant. Use the argument directly instead (e.g. 'pavaly' instead of 'xypaly')."
+      let applyListHO items =
+            case items of
+              []  -> pure $ Right (VList [])
+              [x] -> pure $ simplify upb x
+              _ | length items >= 7 && hyperOpLevel >= hoExp ->
+                  pure $ simplify upb (VChain items [hyperOpLevel])
+                | otherwise ->
+                  pure $ simplify upb (VHO items hyperOpLevel)
+          isNestedList (VList _) = True
+          isNestedList _         = False
       case length ws' of
         0 -> pure $ Left "There was nothing to apply.  Blank expression.  Perhaps you stored off an unretrieved variable?"
-        1 -> pure $ simplify upb $ head ws'
-        _ -> pure $ simplify upb (VHO ws' hyperOpLevel)
+        1 -> case head ws' of
+               VList xs | not (any isNestedList xs) -> applyListHO xs
+               VDivSeq fs off cnt | cnt <= 5000     -> applyListHO (divSeqToValues fs off cnt)
+               VPrimeSeq off cnt  | cnt <= 5000     -> applyListHO (primeSeqToValues off cnt)
+               vSingle                              -> pure $ simplify upb vSingle
+        2 | not (isOrdinal (head ws')), isOrdinal (last ws') ->
+            pure $ Right $ VFGH (last ws') (head ws')
+        _ | any isOrdinal ws' -> do
+            let (prefix, ordLikes) = span (not . isOrdinal) ws'
+            if null ordLikes
+              then pure $ simplify upb (VHO ws' hyperOpLevel)
+              else if length ordLikes == 1 && length prefix == 1
+              then pure $ Right $ VFGH (head ordLikes) (head prefix)
+              else do
+                let ordVals = map toOrd ordLikes
+                case foldM (combineOrdTwo hyperOpLevel) (head ordVals) (tail ordVals) of
+                  Right combOrd ->
+                    if null prefix
+                    then pure $ Right $ VOrdinal combOrd
+                    else if length prefix == 1
+                    then pure $ Right $ VFGH (VOrdinal combOrd) (head prefix)
+                    else pure $ Right $ VHO (prefix ++ [VOrdinal combOrd]) hyperOpLevel
+                  Left err -> pure $ Left err
+        _ -> do
+          if length ws' >= 7 && hyperOpLevel >= hoExp
+            then pure $ simplify upb (VChain ws' [hyperOpLevel])
+            else pure $ simplify upb (VHO ws' hyperOpLevel)
 
 applyHOPlus :: Value -> Eval ()
 applyHOPlus hyperOpLevel = do
@@ -1079,13 +1567,37 @@ evalSpecificApplyHO ho vs = throwLutuError $ "No parameters should have been pul
 
 evalApplyHOImpl :: Value -> Eval ()
 evalApplyHOImpl ho = do
-                       res <- applyHO ho 
-                       debugState $ "evalApplyHOImpl with " ++ show ho ++ " "
-                       case res of
-                         Right r ->  modifyEnv $ \fr -> fr { workingSeq         = [r]
-                                                           , workingSeqCount    = 1
-                                                           , nonSimpleValues    = nonSimpleValues fr ++ [r] }
-                         Left e  -> throwLutuError e
+  st <- get
+  let toks = getTokens st
+      tI   = getTokenIndex st
+      spcs = tokenSpaces (exprState st) ++ repeat True
+  if tI + 1 < length toks && toks !! (tI + 1) == "wO"
+    then do
+      when (not (spcs !! (tI + 1))) $
+        throwLutuError "Morpheme 'wO' (Weak HO) requires a pause (space) before 'wO'."
+      addConsumedTokenIndex (tI + 1)
+      upb <- getEvalUBPowerOf10
+      hoSimp <- simplifyEval ho
+      when (isInteger hoSimp && getIntegerValue hoSimp <= 4) $
+        throwLutuError $ "Weak HO ('wO') is only defined for HO > 4, got HO = " ++ show (getIntegerValue hoSimp) ++ "."
+      when (not (isInteger hoSimp)) $
+        throwLutuError $ "Weak HO ('wO') requires an integer hyperoperation level > 4."
+      ws' <- setMissingHyperOpForRanges hoSimp
+      when (null ws') $
+        throwLutuError "There was nothing to apply Weak HO ('wO') to."
+      case simplify upb (VWeakHO ws' hoSimp) of
+        Right r -> modifyEnv $ \fr -> fr { workingSeq      = [r]
+                                         , workingSeqCount = 1
+                                         , nonSimpleValues = nonSimpleValues fr ++ [r] }
+        Left e  -> throwLutuError e
+    else do
+      res <- applyHO ho
+      debugState $ "evalApplyHOImpl with " ++ show ho ++ " "
+      case res of
+        Right r ->  modifyEnv $ \fr -> fr { workingSeq         = [r]
+                                          , workingSeqCount    = 1
+                                          , nonSimpleValues    = nonSimpleValues fr ++ [r] }
+        Left e  -> throwLutuError e
 
 ----------------------------                       
 -- used for specific case in LutuValueMorphemes
@@ -1093,6 +1605,340 @@ processHyperOp :: Integer -> Eval ()
 processHyperOp d = do
                      processPendingValue True
                      applyHOPlus (VInt d)
+
+combineOrdTwo :: Value -> Ordinal -> Ordinal -> Either String Ordinal
+combineOrdTwo hoLevel a b
+  | hoLevel == hoAdd =
+      if compare a b == LT
+      then Left $ "Suboptimal ordinal addition: '" ++ showOrdinal a ++ " + " ++ showOrdinal b ++ "' is absorbed and resolves to '" ++ showOrdinal b ++ "'. Terms in Cantor Normal Form must be in descending order."
+      else Right (OrdAdd a b)
+  | hoLevel == hoMult = Right (OrdMul a b)
+  | hoLevel == hoTet  = Right (OrdHO hoTet [a, b])
+  | hoLevel == hoPent = Right (OrdHO hoPent [a, b])
+  | isInteger hoLevel =
+      let lvl = getIntegerValue hoLevel
+      in if lvl == 4 then Right (OrdHO hoTet [a, b])
+         else if lvl == 5 then Right (OrdHO hoPent [a, b])
+         else Right (OrdHO (VInt lvl) [a, b])
+  | otherwise = Right (OrdHO hoLevel [a, b])
+
+vowelToVal :: Char -> Integer
+vowelToVal c = case c of
+  'e' -> 1
+  'u' -> 2
+  'a' -> 3
+  'i' -> 4
+  'o' -> 5
+  'E' -> 6
+  'U' -> 7
+  'A' -> 8
+  'I' -> 9
+  'O' -> 10
+  'y' -> 0
+  'Y' -> 0
+  _   -> 0
+
+toOrd :: Value -> Ordinal
+toOrd (VOrdinal o) = o
+toOrd (VInt n)     = OrdInt n
+toOrd (VRng rd)    = case rangeTerminalEnd rd of
+                       VInt n -> OrdInt n
+                       _      -> OrdInt 0
+toOrd (VList (x:_)) = toOrd x
+toOrd _            = OrdInt 0
+
+splitTrailingSeq :: [Value] -> ([Value], [Value])
+splitTrailingSeq xs =
+  let rev = reverse xs
+      (afterRev, beforeRev) = break isVList rev
+  in (reverse beforeRev, reverse afterRev)
+  where
+    isVList (VList _) = True
+    isVList _         = False
+
+takeFromSeqOrList :: Integer -> Bool -> Bool -> Eval ()
+takeFromSeqOrList k fromEnd asList = do
+  processPendingValue True
+  ws <- workingSeq <$> getEnv id
+  case reverse ws of
+    [] -> throwLutuError "takeFromSeqOrList: workingSeq is empty."
+    (VList xs : prefRev) -> do
+      let len = fromIntegral (length xs)
+          n = max 0 (len - k)
+          terms = if fromEnd then drop (fromIntegral n) xs else take (fromIntegral k) xs
+          newItems = if asList then [VList terms] else terms
+          resWs = reverse prefRev ++ newItems
+      modifyEnv $ \fr -> fr { workingSeq = resWs
+                            , workingSeqCount = length resWs }
+    (d@(VDivSeq _ _ _) : prefRev) -> do
+      let terms = if fromEnd then valueTakeLast k d else valueTakeFirst k d
+          newItems = if asList then [VList terms] else terms
+          resWs = reverse prefRev ++ newItems
+      modifyEnv $ \fr -> fr { workingSeq = resWs
+                            , workingSeqCount = length resWs }
+    (p@(VPrimeSeq _ _) : prefRev) -> do
+      let terms = if fromEnd then valueTakeLast k p else valueTakeFirst k p
+          newItems = if asList then [VList terms] else terms
+          resWs = reverse prefRev ++ newItems
+      modifyEnv $ \fr -> fr { workingSeq = resWs
+                            , workingSeqCount = length resWs }
+    _ -> do
+      let (prefix, seqVals) = splitTrailingSeq ws
+          items = if fromEnd then reverse seqVals else seqVals
+          terms = takeFromItems k items
+          newItems = if asList then [VList terms] else terms
+          resWs = prefix ++ newItems
+      modifyEnv $ \fr -> fr { workingSeq = resWs
+                            , workingSeqCount = length resWs }
+  where
+    takeFromItems remK _ | remK <= 0 = []
+    takeFromItems _ [] = []
+    takeFromItems remK (v:vs) = case v of
+      VDivSeq fs off cnt ->
+        if cnt <= remK
+          then let chunk = if fromEnd then valueTakeLast cnt v else valueTakeFirst cnt v
+               in if fromEnd then takeFromItems (remK - cnt) vs ++ chunk
+                             else chunk ++ takeFromItems (remK - cnt) vs
+          else if fromEnd then divSeqToValues fs (off + cnt - remK) remK
+                          else divSeqToValues fs off remK
+      VPrimeSeq off cnt ->
+        if cnt <= remK
+          then let chunk = if fromEnd then valueTakeLast cnt v else valueTakeFirst cnt v
+               in if fromEnd then takeFromItems (remK - cnt) vs ++ chunk
+                             else chunk ++ takeFromItems (remK - cnt) vs
+          else if fromEnd then primeSeqToValues (off + cnt - remK) remK
+                          else primeSeqToValues off remK
+      VRng rd -> case rangeTermCount rd of
+        Just cnt | cnt <= remK ->
+          let chunk = if fromEnd then rangeTakeLast cnt rd else rangeTakeFirst cnt rd
+          in if fromEnd then takeFromItems (remK - cnt) vs ++ chunk
+                        else chunk ++ takeFromItems (remK - cnt) vs
+        _ ->
+          if fromEnd then rangeTakeLast remK rd else rangeTakeFirst remK rd
+      VChain bs _ ->
+        let cnt = fromIntegral (length bs)
+        in if cnt <= remK
+             then if fromEnd then takeFromItems (remK - cnt) vs ++ bs
+                             else bs ++ takeFromItems (remK - cnt) vs
+             else if fromEnd then drop (length bs - fromIntegral remK) bs
+                             else take (fromIntegral remK) bs
+      _ ->
+        if fromEnd then takeFromItems (remK - 1) vs ++ [v]
+                   else v : takeFromItems (remK - 1) vs
+
+dropFromSeqOrList :: Integer -> Bool -> Eval ()
+dropFromSeqOrList k fromEnd = do
+  processPendingValue True
+  ws <- workingSeq <$> getEnv id
+  case reverse ws of
+    [] -> throwLutuError "dropFromSeqOrList: workingSeq is empty."
+    (VList xs : prefRev) -> do
+      let len = fromIntegral (length xs)
+          n = max 0 (len - k)
+          terms = if fromEnd then take (fromIntegral n) xs else drop (fromIntegral k) xs
+          resWs = reverse prefRev ++ [VList terms]
+      modifyEnv $ \fr -> fr { workingSeq = resWs
+                            , workingSeqCount = length resWs }
+    (d@(VDivSeq _ _ _) : prefRev) -> do
+      let dropped = if fromEnd then valueDropLast k d else valueDropFirst k d
+          resWs = reverse prefRev ++ [dropped]
+      modifyEnv $ \fr -> fr { workingSeq = resWs
+                            , workingSeqCount = length resWs }
+    (p@(VPrimeSeq _ _) : prefRev) -> do
+      let dropped = if fromEnd then valueDropLast k p else valueDropFirst k p
+          resWs = reverse prefRev ++ [dropped]
+      modifyEnv $ \fr -> fr { workingSeq = resWs
+                            , workingSeqCount = length resWs }
+    _ -> do
+      let (prefix, seqVals) = splitTrailingSeq ws
+          items = if fromEnd then reverse seqVals else seqVals
+          dropped = dropFromItems k items
+          resSeq = if fromEnd then reverse dropped else dropped
+          resWs = prefix ++ resSeq
+      modifyEnv $ \fr -> fr { workingSeq = resWs
+                            , workingSeqCount = length resWs }
+  where
+    dropFromItems remK xs | remK <= 0 = xs
+    dropFromItems _ [] = []
+    dropFromItems remK (v:vs) = case v of
+      d@(VDivSeq _ _ cnt) ->
+        if remK >= cnt then dropFromItems (remK - cnt) vs
+        else (if fromEnd then valueDropLast remK d else valueDropFirst remK d) : vs
+      p@(VPrimeSeq _ cnt) ->
+        if remK >= cnt then dropFromItems (remK - cnt) vs
+        else (if fromEnd then valueDropLast remK p else valueDropFirst remK p) : vs
+      VRng rd -> case rangeTermCount rd of
+        Just cnt | remK >= cnt -> dropFromItems (remK - cnt) vs
+        _ -> VRng (if fromEnd then rangeDropLast remK rd else rangeDropFirst remK rd) : vs
+      VChain bs hs ->
+        let cnt = fromIntegral (length bs)
+        in if remK >= cnt
+             then dropFromItems (remK - cnt) vs
+             else let rI = fromIntegral remK
+                      newV = if fromEnd
+                               then VChain (take (length bs - rI) bs) (take (max 0 (length hs - rI)) hs)
+                               else VChain (drop rI bs) (drop rI hs)
+                  in newV : vs
+      _ -> dropFromItems (remK - 1) vs
+
+unpackSeqRanges :: [Value] -> [Value]
+unpackSeqRanges [] = []
+unpackSeqRanges (v:vs) = case v of
+  VDivSeq fs off cnt | cnt <= 100000 -> divSeqToValues fs off cnt ++ unpackSeqRanges vs
+  VPrimeSeq off cnt  | cnt <= 100000 -> primeSeqToValues off cnt ++ unpackSeqRanges vs
+  VRng rd     -> case rangeToValues 5000 rd of
+                   Just terms -> terms ++ unpackSeqRanges vs
+                   Nothing    -> v : unpackSeqRanges vs
+  VList terms -> terms ++ unpackSeqRanges vs
+  VChain bs _ -> bs ++ unpackSeqRanges vs
+  _           -> v : unpackSeqRanges vs
+
+isOrdinalTokenString :: String -> Bool
+isOrdinalTokenString s =
+  let sLow = map toLower s
+  in (length s >= 2 && take 2 sLow `elem` ["gy", "py", "zy", "ty", "sy"] && (s !! 1 == 'y')) ||
+     (length s >= 2 && take 2 sLow == "vy" && (s !! 1 == 'y'))
+
+parseOrdinalPoly :: Ordinal -> [Char] -> Bool -> Ordinal
+parseOrdinalPoly base vowels hasSubsequentOrdinal
+  | null vowels = base
+  | otherwise =
+      let coeffs = map vowelToVal vowels
+      in case coeffs of
+        [c0] ->
+          if hasSubsequentOrdinal
+          then OrdPoly base [(1, c0)]
+          else OrdPoly base [(1, 1), (0, c0)]
+        [c1, c0] ->
+          if hasSubsequentOrdinal
+          then let pairs = if c0 == 0 then [(2, c1)] else [(2, c1), (1, c0)]
+               in OrdPoly base pairs
+          else let pairs = if c0 == 0 then [(1, c1)] else [(1, c1), (0, c0)]
+               in OrdPoly base pairs
+        _ ->
+          let degOffset = if hasSubsequentOrdinal then 1 else 0
+              degs = reverse [degOffset .. degOffset + fromIntegral (length coeffs) - 1]
+              pairs = filter (\(_, c) -> c > 0) (zip degs coeffs)
+          in OrdPoly base pairs
+
+getRemainingTokens :: Eval [String]
+getRemainingTokens = do
+  st <- get
+  let es = exprState st
+      idx = tokenIndex es
+      toks = tokens es
+  pure (drop (idx + 1) toks)
+
+evalOrdinalOrFGH :: String -> Eval ()
+evalOrdinalOrFGH s = do
+  processPendingValue True
+  case () of
+    _ | take 2 s == "fy" -> do
+        ws <- workingSeq <$> getEnv id
+        if s == "fy"
+          then if length ws >= 2
+               then do
+                 let baseVal = ws !! (length ws - 2)
+                     idxVal  = last ws
+                 modifyEnv $ \fr -> fr { workingSeq = take (length ws - 2) ws ++ [VFGH idxVal baseVal]
+                                       , workingSeqCount = length ws - 1 }
+               else throwLutuError "FGH morpheme 'fy' requires an index and a base."
+          else do
+            let v = s !! 2
+                idx = vowelToVal v
+            if not (null ws)
+              then do
+                let baseVal = last ws
+                modifyEnv $ \fr -> fr { workingSeq = init ws ++ [VFGH (VInt idx) baseVal]
+                                      , workingSeqCount = length ws }
+              else throwLutuError "FGH morpheme 'fy<v>' requires a base value."
+
+      | take 2 s == "fY" -> do
+          let vowels = drop 2 s
+          fs <- getFrameStack <$> get
+          remToks <- getRemainingTokens
+          let hasSub = any isOrdinalTokenString remToks
+          if length fs >= 2
+            then do
+              rawSubTerms <- workingSeq <$> getEnv id
+              let subTerms = unpackSeqRanges rawSubTerms
+              when (null subTerms) $ throwLutuError "Empty subexpression for Veblen phi 'fY'."
+              let phiArgs = map toOrd subTerms
+                  baseOrd = OrdPhi phiArgs
+                  polyOrd = parseOrdinalPoly baseOrd vowels hasSub
+                  nfs = tail fs
+              modify (\stMaster' -> updateFrameStack stMaster' nfs)
+              saveOffValue (VOrdinal polyOrd)
+            else do
+              rawWs <- workingSeq <$> getEnv id
+              let isRngOrList (VRng _)  = True
+                  isRngOrList (VList _) = True
+                  isRngOrList _         = False
+                  (mBase, rawArgs) = case rawWs of
+                    (b : rest@(_:_)) | not (isRngOrList b) && any isRngOrList rest -> (Just b, rest)
+                    _ | length rawWs >= 3 && not (any isRngOrList rawWs) -> (Just (head rawWs), tail rawWs)
+                    _ -> (Nothing, rawWs)
+                  ws = unpackSeqRanges rawArgs
+              case mBase of
+                Just baseVal -> do
+                  when (null ws) $ throwLutuError "Veblen phi function 'fY' requires parameters."
+                  let phiArgs = map toOrd ws
+                      baseOrd = OrdPhi phiArgs
+                      polyOrd = parseOrdinalPoly baseOrd vowels hasSub
+                  modifyEnv $ \fr -> fr { workingSeq = [baseVal, VOrdinal polyOrd]
+                                        , workingSeqCount = 2
+                                        , nonSimpleValues = nonSimpleValues fr ++ [VOrdinal polyOrd] }
+                Nothing -> do
+                  when (length ws < 2) $ throwLutuError "Veblen phi function 'fY' requires at least 2 parameters."
+                  let phiArgs = map toOrd ws
+                      baseOrd = OrdPhi phiArgs
+                      polyOrd = parseOrdinalPoly baseOrd vowels hasSub
+                  modifyEnv $ \fr -> fr { workingSeq = [VOrdinal polyOrd]
+                                        , workingSeqCount = 1
+                                        , nonSimpleValues = nonSimpleValues fr ++ [VOrdinal polyOrd] }
+
+      | otherwise -> do
+      let c = toLower (head s)
+          vowels = drop 2 s
+      remToks <- getRemainingTokens
+      let hasSub = any isOrdinalTokenString remToks
+      fr <- getEnv id
+      baseOrd <- case c of
+        'g' -> pure OrdOmega
+        'p' -> pure OrdEpsilon0
+        'z' -> pure OrdZeta0
+        't' -> pure OrdEta0
+        's' -> pure OrdGamma0
+        'v' -> do
+          let prevOrds = [o | VOrdinal o <- reverse (nonSimpleValues fr)]
+          case prevOrds of
+            (o:_) -> pure (getBaseOrd o)
+            _     -> pure OrdOmega
+        _   -> throwLutuError $ "Unknown ordinal consonant: '" ++ [c] ++ "'."
+      let polyOrd = parseOrdinalPoly baseOrd vowels hasSub
+      saveOffValue (VOrdinal polyOrd)
+  where
+    getBaseOrd (OrdPoly b _) = b
+    getBaseOrd o             = o
+
+evalOrdinalHO :: Value -> Eval ()
+evalOrdinalHO hoLevel = do
+  processPendingValue True
+  fr <- getEnv id
+  let ws = workingSeq fr
+      (prefix, ordLikes) = span (not . isOrdinal) ws
+  if null ordLikes
+    then pure ()
+    else if length ordLikes == 1 && length prefix == 1 && isOrdinal (head ordLikes)
+    then pure ()
+    else do
+      let ordVals = map toOrd ordLikes
+      case foldM (combineOrdTwo hoLevel) (head ordVals) (tail ordVals) of
+        Right combOrd ->
+          modifyEnv $ \fr' -> fr' { workingSeq = prefix ++ [VOrdinal combOrd]
+                                  , workingSeqCount = length prefix + 1
+                                  , nonSimpleValues = nonSimpleValues fr' ++ [VOrdinal combOrd] }
+        Left err -> throwLutuError err
 
 isEvenNumberOfDigits :: Eval Bool 
 isEvenNumberOfDigits = do
@@ -1110,16 +1956,29 @@ consecTruncations = do
   cMeV <- didCurrMorphemeEndInVowel
   pure $ not lMeV && not cMeV
 
+hasSpaceBeforeToken :: Eval Bool
+hasSpaceBeforeToken = do
+  idx <- gets (tokenIndex . exprState)
+  spaces <- gets (tokenSpaces . exprState)
+  pure (idx >= 0 && idx < length spaces && (spaces !! idx))
+
 consecConsonants :: Eval Bool
 consecConsonants = do
-  cM <- getActualCurrMorpheme
-  lM <- getActualLastMorpheme
-  pure (case lM of 
-          Nothing -> False
-          Just m  -> if varBorderCheck m cM
-                     then last m == head cM
-                     else head m == head cM
-       )
+  hasSpaceBefore <- hasSpaceBeforeToken
+  if hasSpaceBefore
+    then pure False
+    else do
+      cM <- getActualCurrMorpheme
+      lM <- getActualLastMorpheme
+      pure (case lM of 
+              Nothing -> False
+              Just m  -> case (m, cM) of
+                           ([], _) -> False
+                           (_, []) -> False
+                           _ -> if varBorderCheck m cM
+                                then toLower (last m) == toLower (head cM)
+                                else toLower (head m) == toLower (head cM)
+           )
 
 incrementTokenIndex :: Eval ()
 incrementTokenIndex = do
@@ -1464,13 +2323,21 @@ setIdentifier c v = do
 loadNonSimpleValue :: Int -> [Value] -> Eval ()
 loadNonSimpleValue index [] = do
                                 st <- getEnv id
-                                let nsvs = nonSimpleValues st
+                                let lea  = lambdaElementArgs st
+                                    nsvs = nonSimpleValues st
                                     rIdx = length nsvs - index
                                     ncm  = numericCombineMode st
-                                if rIdx >= 0 
-                                then modifyEnv (\fr -> fr { numericCombineMode = if ncm == DoNotCombine then ncm else Combine
-                                                          , workingSeq = workingSeq fr ++ [nsvs !! rIdx]
-                                                          , workingSeqCount = workingSeqCount fr + 1 })
+                                    unwrapV v = case v of
+                                                  VChain bs _ -> VList bs
+                                                  other       -> other
+                                    pushVal val' =
+                                      modifyEnv (\fr -> fr { numericCombineMode = if ncm == DoNotCombine then ncm else Combine
+                                                           , workingSeq = workingSeq fr ++ [val']
+                                                           , workingSeqCount = workingSeqCount fr + 1 })
+                                if index >= 1 && index <= length lea
+                                then pushVal (unwrapV (lea !! (index - 1)))
+                                else if rIdx >= 0 && rIdx < length nsvs
+                                then pushVal (unwrapV (nsvs !! rIdx))
                                 else throwLutuError $ "The non-simple value going " ++ show index ++ " back was too far back in its history. Length = " ++ show (length nsvs)
 loadNonSimpleValue _     p  = error $ "Logic Error: Arity issues when calling loadNonSimpleValue. Zero entries expected but " ++ show (length p) ++ " passed."
 
@@ -1482,6 +2349,62 @@ loadNthNonSimpleValue (v:vs) = case v of
                                            where i' = i + 1
                                  x      -> throwLutuError $ "Non-int (" ++ show x ++ ") passed as an index for loadNthNonSimpleValue."
 loadNthNonSimpleValue p      = error $ "Logic Error: Arity issues when calling loadNthNonSimpleValue. One entry expected but " ++ show (length p) ++ " passed."
+
+loadSortBValue :: Int -> [Value] -> Eval ()
+loadSortBValue index [] = do
+  st <- getEnv id
+  let ncm = numericCombineMode st
+      unwrapV v = case v of
+                    VChain bs _ -> VList bs
+                    other       -> other
+  case lambdaSortElementBArgs st of
+    Nothing ->
+      throwLutuError "Sorting referent ('ray'/'ruy'/'riy'/'roy') is only valid inside a sorting context ('kU'/'nU')."
+    Just bs ->
+      if index >= 1 && index <= length bs
+        then
+          let val' = unwrapV (bs !! (index - 1))
+          in modifyEnv (\fr -> fr { numericCombineMode = if ncm == DoNotCombine then ncm else Combine
+                                  , workingSeq = workingSeq fr ++ [val']
+                                  , workingSeqCount = workingSeqCount fr + 1 })
+        else
+          throwLutuError $ "Sorting referent index " ++ show index ++ " is out of range for element of length " ++ show (length bs) ++ "."
+loadSortBValue _ p = error $ "Logic Error: Arity issues when calling loadSortBValue. Zero entries expected but " ++ show (length p) ++ " passed."
+
+loadNthSortBValue :: [Value] -> Eval ()
+loadNthSortBValue (v:vs) = case v of
+                             VInt i -> if i > 1000000 || i < 1
+                                       then throwLutuError $ "Bad index of: " ++ show i ++ " passed to loadNthSortBValue. Must be between 1 and 1000000"
+                                       else loadSortBValue (fromInteger (i + 1)) vs
+                             x      -> throwLutuError $ "Non-int (" ++ show x ++ ") passed as an index for loadNthSortBValue."
+loadNthSortBValue p      = error $ "Logic Error: Arity issues when calling loadNthSortBValue. One entry expected but " ++ show (length p) ++ " passed."
+
+loadHOReferent :: Int -> [Value] -> Eval ()
+loadHOReferent index [] = do
+  processPendingValue True
+  stMaster <- get
+  let frames = getFrameStack stMaster
+      ws = case [w | fr <- frames, let w = workingSeq fr, not (null w)] of
+             (w:_) -> w
+             []    -> []
+      ncm = case frames of
+              (fr:_) -> numericCombineMode fr
+              []     -> Combine
+      rIdx = length ws - index
+  if rIdx >= 0 && rIdx < length ws
+  then modifyEnv (\fr -> fr { numericCombineMode = if ncm == DoNotCombine then ncm else Combine
+                            , workingSeq = workingSeq fr ++ [ws !! rIdx]
+                            , workingSeqCount = workingSeqCount fr + 1 })
+  else throwLutuError $ "Hyperoperator referent (za/zu/ze) going " ++ show index ++ " back was not found in sequence."
+loadHOReferent _ p = error $ "Logic Error: Arity issues when calling loadHOReferent. Zero entries expected but " ++ show (length p) ++ " passed."
+
+loadNthHOReferent :: [Value] -> Eval ()
+loadNthHOReferent (v:vs) = case v of
+  VInt i -> if i > 1000000 || i < 1
+            then throwLutuError $ "Bad index of: " ++ show i ++ " passed to loadNthHOReferent. Must be between 1 and 1000000"
+            else loadHOReferent (fromInteger (i + 1)) vs
+  x      -> throwLutuError $ "Non-int (" ++ show x ++ ") passed as an index for loadNthHOReferent."
+loadNthHOReferent p = error $ "Logic Error: Arity issues when calling loadNthHOReferent. One entry expected but " ++ show (length p) ++ " passed."
 
 loadDefaultIdentifier :: [Value] -> Eval ()
 loadDefaultIdentifier vs = loadIdentifier dfltVarName vs
@@ -1554,10 +2477,10 @@ postMorphemeFunctionProcessing = do
 -- specific for master state ----------------
 -- this step is run at the end
 -- this step is run at the end
-finalSimplifyAndVerify :: Result Value -> Eval (Result Value)
-finalSimplifyAndVerify rv = case rv of
-                              Left _  -> pure rv 
-                              Right _ -> verifyValidity rv 
+finalSimplifyAndVerify :: (Int -> String -> Eval (Result Value)) -> Result Value -> Eval (Result Value)
+finalSimplifyAndVerify roundTripEval rv = case rv of
+                                            Left _  -> pure rv
+                                            Right _ -> verifyValidity roundTripEval rv
 
 inWebMode :: Eval Bool 
 inWebMode = do

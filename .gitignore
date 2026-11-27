@@ -1,18 +1,48 @@
+# Cabal & GHC build artifacts
 dist-newstyle/
 dist/
-*.bak*
+.cabal-sandbox/
+cabal.sandbox.config
+cabal.project.local
+cabal.project.local*
 *.o
 *.hi
-.DS_Store
-stash/
+*.dyn_o
+*.dyn_hi
+
+# Executables
+/lutu
+/lutu-web
+
+# Backups
+*.bak*
+*.bak
+*.hs.bak*
+*~
+*.swp
+*.swo
 bak/
+web/bak/
+web/css/bak/
+web/js/bak/
+
+# Output, scratch, docs, CSVs, and large generated artifacts
+GEMINI.md
+testing/
+*.csv
+stash/
 debug/
 debug3/
 debug4/
+scratch/
 test.out
+build_dict*.out
+*.log
 lutu.cache
 yyy
 zzz
 .debug.out
-*.hs.bak*
-scratch/
+*.xlsx
+
+# macOS metadata
+.DS_Store

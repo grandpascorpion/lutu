@@ -3,14 +3,14 @@
 
 module LutuRepl (runEval, runRepl, processInput, helpString) where
 
-import LutuDefines (minEvalPower, maxEvalPower, CommaMode(..))
-import LutuMorphemes (evalLutuExpr, stripWhitespace) 
+import LutuDefines (minEvalPower, maxEvalPower, CommaMode(..), HODisplayMode(..), consonants)
+import LutuMorphemes (evalLutuExpr, narrateLutuExpr, stripWhitespace, getMorphemeMeta) 
 
 import LutuState ( Eval, debugInit, disableDebug, enableDebugToFile, enableDebugToExprFile, enableDebugStdout, setDebugDir, getDebugDir, readCacheFromFile
                  , saveCacheToFile, setEvalUBPowerOf10, disableTokenDisplay, enableTokenDisplay
                  , initialEvalState, runEval, inWebMode, getCacheFileName, setCacheFileName, getDebugFileName, setDebugFileName, FileStatus(..)
                  , getExprHistory, getExprCache, getFromExprCache, getLastCommand, getResultCache, purgeCaches, saveOffExprAndResult, saveLastExpr
-                 , setCommaMode, throwLutuError
+                 , setCommaMode, setHODisplayMode, getMaxRangeTermsDisplayed, setMaxRangeTermsDisplayed, getRawListMode, setRawListMode, throwLutuError
                  )
 
 import Control.Monad (foldM, when)
@@ -69,6 +69,11 @@ helpString = "\n" ++ (intercalate "\n\t" ss) ++ "\n"
                         , "M        : Reset to default comma mode (equivalent to M=0: non-array commas enabled, array/range internal commas disabled)"
                         , "M=<0..3> : Set Comma Formatting Mode (0: M=0 [Default], 1: Auto-Semicolon, 2: Double-space comma, 3: Force Semicolon)"
                         , "m        : Disable ALL thousand-separator commas"
+                        , "N        : Get max range/chain terms displayed (default: 10)"
+                        , "N=<n>    : Set max range/chain terms displayed to <n> (>= 1)"
+                        , "O / O=1  : Set Hyperoperation Display Mode to '(HO: n)' text notation"
+                        , "O=2      : Set Hyperoperation Display Mode to Canon notation (<^> .. ~~~~~^~~~~~, levels 4-50)"
+                        , "o / O=0  : Reset Hyperoperation Display Mode to standard arrow+superscript (↑ⁿ⁻²) [Default]"
                         , "P/p      : Purge the caches"
                         , "Q/q      : Quit (Only quits from command line"
                         , "R        : Read in the cache (or R=<filename> to read from that file)"
@@ -119,11 +124,43 @@ processInput line = do
          in return $ formatDelFaveResult items
   else if isFavesCmd
     then return "⭐ Favorites: (View and manage in the A/V Studio or Special Prompts Directory)"
+  else if isPrefixOf ":morpheme" lowerInput || isPrefixOf "morpheme" lowerInput
+    then let arg = dropWhile isSpace (dropWhile (not . isSpace) trimmed)
+         in case words arg of
+              [m] -> return $ formatMorphemeInfo m
+              _   -> return "Usage: :morpheme <morpheme> (e.g. :morpheme pa)"
+  else if lowerInput `elem` [":matrix", "matrix", ":table", "table"]
+    then return formatMorphemeMatrix
+  else if lowerInput `elem` [":rawlist", "rawlist", ":raw", "raw"]
+    then do
+      cur <- getRawListMode
+      let nxt = not cur
+      setRawListMode nxt
+      return $ "Raw list mode " ++ (if nxt then "ON (default trailing HO skipped for list/range results)" else "OFF (default HO ^ applied)")
+  else if lowerInput `elem` [":rawlist on", "rawlist on", ":raw on", "raw on", ":rawlist true", ":rawlist 1"]
+    then do
+      setRawListMode True
+      return "Raw list mode ON (default trailing HO skipped for list/range results)"
+  else if lowerInput `elem` [":rawlist off", "rawlist off", ":raw off", "raw off", ":rawlist false", ":rawlist 0"]
+    then do
+      setRawListMode False
+      return "Raw list mode OFF (default HO ^ applied)"
+  else if isPrefixOf ":narrative" lowerInput || isPrefixOf "narrative " lowerInput || lowerInput == "narrative"
+       || isPrefixOf ":narr" lowerInput || isPrefixOf "narr " lowerInput || lowerInput == "narr"
+    then let arg = dropWhile isSpace (dropWhile (not . isSpace) trimmed)
+         in narrateLutuExpr arg
   else if isPrefixOf ":audio " trimmed || isPrefixOf ":loadwav " trimmed || isPrefixOf ":audiotrack " trimmed
     then let p = dropWhile isSpace (dropWhile (/= ' ') trimmed)
          in if null p
               then return "🎵 Usage: :audio <path_to_audio_file>"
               else return $ "🎵 Loading audio track from path: " ++ p
+  else if let bare = dropWhile (== ':') lowerInput
+              pfxMatch kw = isPrefixOf kw bare &&
+                            let rest = drop (length kw) bare
+                                afterDigits = dropWhile isDigit rest
+                            in null afterDigits || isSpace (head afterDigits)
+          in any pfxMatch ["voice", "formant", "vocal", "vow"]
+    then return $ "🗣️ Human Voice Formant Synthesizer active (" ++ trimmed ++ ")"
   else if lowerInput == ":list" || lowerInput == "list" || lowerInput == ":prompts" || lowerInput == ":list window" || lowerInput == ":list standalone" || lowerInput == ":list pop" || lowerInput == ":list popup" || lowerInput == ":prompts window"
     then return "📋 Special Audio Prompts Directory opened in separate window"
   else if lowerInput == "clean" || isPrefixOf "clean " lowerInput
@@ -143,7 +180,8 @@ processInput line = do
               []           -> return "🔄 Master and all tracks factory reset to defaults"
               _            -> return "🔄 Factory reset to defaults completed"
   else do 
-    let subExprs = filter (not . null) $ splitOn "," $ stripWhitespace line
+    let trim s = reverse (dropWhile (`elem` " \t\r\n") (reverse (dropWhile (`elem` " \t\r\n") s)))
+        subExprs = filter (not . null) $ map trim $ splitOn "," line
     results <- mapM processInputImpl subExprs
     let combined = zip3 [1 :: Int ..] subExprs results
 
@@ -175,6 +213,14 @@ processInputImpl line =
     "M=1"        -> setCommaModeCmd CommaArrayAutoSemi
     "M=2"        -> setCommaModeCmd CommaArrayDoubleSpace
     "M=3"        -> setCommaModeCmd CommaArrayForceSemi
+    "N"          -> getMaxRangeTermsDisplayedCmd
+    ('N':'=':s)  -> setMaxRangeTermsDisplayedCmd s
+    ('N':s) | not (null s) && all isDigit s -> setMaxRangeTermsDisplayedCmd s
+    "O"          -> setHODisplayModeCmd HOText
+    "O=1"        -> setHODisplayModeCmd HOText
+    "O=2"        -> setHODisplayModeCmd HOCanon
+    "O=0"        -> setHODisplayModeCmd HOArrows
+    "o"          -> setHODisplayModeCmd HOArrows
     "P"          -> purgeCachesCmd
     "p"          -> purgeCachesCmd
     "Q"          -> quitCmd
@@ -189,7 +235,17 @@ processInputImpl line =
     "y"          -> getDebugDirCmd
     (':' : rest) -> handleColonPrompt (':' : rest)
     expr | isCustomIsoPrompt expr -> handleCustomIsorhythm expr
-    expr         -> evalCatchallCmd expr
+    expr ->
+      let lower = map (\c -> if c >= 'A' && c <= 'Z' then toEnum (fromEnum c + 32) else c) expr
+      in case lookupPromptMsg (':' : lower) of
+           Just _  -> handleColonPrompt (':' : lower)
+           Nothing ->
+             let (base, digits) = span (not . isDigit) lower
+             in if not (null digits) && ((length digits <= 2 && digits /= "0" && digits /= "00") || digits == "100")
+                  then case lookupPromptMsg (':' : base) of
+                         Just _  -> handleColonPrompt (':' : lower)
+                         Nothing -> evalCatchallCmd expr
+                  else evalCatchallCmd expr
 
 handleColonPrompt :: String -> Eval String
 handleColonPrompt rawCmd = do
@@ -205,6 +261,31 @@ handleColonPrompt rawCmd = do
       in return $ formatDelFaveResult items
     [c] | c `elem` [":favorites", "favorites", ":favs", "favs", ":faves", "faves"] ->
       return "⭐ Favorites: (View and manage in the A/V Studio or Special Prompts Directory)"
+    [c] | c `elem` [":matrix", "matrix", ":table", "table"] ->
+      return formatMorphemeMatrix
+    [c] | c `elem` [":ho", "ho"] ->
+      setHODisplayModeCmd HOText
+    [c] | c `elem` [":arrows", "arrows", ":arrow", "arrow"] ->
+      setHODisplayModeCmd HOArrows
+    [c] | c `elem` [":canon", "canon"] ->
+      setHODisplayModeCmd HOCanon
+    [c] | c `elem` [":rawlist", "rawlist", ":raw", "raw"] -> do
+      cur <- getRawListMode
+      let nxt = not cur
+      setRawListMode nxt
+      return $ "Raw list mode " ++ (if nxt then "ON (default trailing HO skipped for list/range results)" else "OFF (default HO ^ applied)")
+    [c, arg] | c `elem` [":rawlist", "rawlist", ":raw", "raw"], map toLower arg `elem` ["on", "true", "1"] -> do
+      setRawListMode True
+      return "Raw list mode ON (default trailing HO skipped for list/range results)"
+    [c, arg] | c `elem` [":rawlist", "rawlist", ":raw", "raw"], map toLower arg `elem` ["off", "false", "0"] -> do
+      setRawListMode False
+      return "Raw list mode OFF (default HO ^ applied)"
+    (c : rest) | c `elem` [":narrative", "narrative", ":narr", "narr"] ->
+      narrateLutuExpr (unwords rest)
+    (c : rest) | c `elem` [":morpheme", "morpheme"] ->
+      case rest of
+        [m] -> return $ formatMorphemeInfo m
+        _   -> return "Usage: :morpheme <morpheme> (e.g. :morpheme pa)"
     [":shepard", "tone"] -> return "🌀 Psychoacoustic Shepard-Risset infinitely rising pitch glissando playing"
     (":clean" : rest)  -> case rest of
       ["master"]   -> return "✨ All Master effects reset to zero (Volume, Tempo & Panning preserved)"
@@ -254,6 +335,9 @@ lookupPromptMsg p = case p of
   ":ligeti"           -> Just "👻 György Ligeti / Penderecki micropolyphonic choral cluster cloud playing"
   ":penderecki"       -> Just "👻 Krzysztof Penderecki microtonal string/choral sound mass playing"
   ":choir"            -> Just "👻 Spooky choral formant cluster cloud playing"
+  ":voice"            -> Just "🗣️ Human Voice 3-Formant Vocal Tract Synthesizer playing (F1/F2/F3 vowels)"
+  ":formant"          -> Just "🗣️ Human Voice 3-Formant Vocal Tract Synthesizer playing (F1/F2/F3 vowels)"
+  ":vocal"            -> Just "🗣️ Human Voice 3-Formant Vocal Tract Synthesizer playing (F1/F2/F3 vowels)"
   ":cloud"            -> Just "👻 Microtonal atmospheric vocal cluster cloud playing"
   ":spooky"           -> Just "👻 Spooky micropolyphonic choir texture playing"
   ":whitehouse"       -> Just "⚡ Whitehouse extreme power electronics / synth screech playing"
@@ -394,6 +478,19 @@ lookupPromptMsg p = case p of
   ":slugging"         -> Just "📼 Cabaret Voltaire 'Sluggin' Fer Jesus' Sheffield dub-funk bassline & preacher tape cut-up playing"
   ":sluggin"          -> Just "📼 Cabaret Voltaire 'Sluggin' Fer Jesus' Sheffield dub-funk bassline & preacher tape cut-up playing"
   ":jesus"            -> Just "📼 Cabaret Voltaire 'Sluggin' Fer Jesus' Sheffield dub-funk bassline & preacher tape cut-up playing"
+  ":pere_ubu"         -> Just "🎩 Pere Ubu & Allen Ravenstine (George Had a Hat / Modern Dance / Final Solution) EML 101 synth & post-punk groove playing"
+  ":pereubu"          -> Just "🎩 Pere Ubu & Allen Ravenstine (George Had a Hat / Modern Dance / Final Solution) EML 101 synth & post-punk groove playing"
+  ":ubu"              -> Just "🎩 Pere Ubu & Allen Ravenstine (George Had a Hat / Modern Dance / Final Solution) EML 101 synth & post-punk groove playing"
+  ":allen_ravenstine" -> Just "🎛️ Allen Ravenstine (Pere Ubu) EML 101 analog synthesizer chirps, S&H bursts & sirens playing"
+  ":allen"            -> Just "🎛️ Allen Ravenstine (Pere Ubu) EML 101 analog synthesizer chirps, S&H bursts & sirens playing"
+  ":ravenstine"       -> Just "🎛️ Allen Ravenstine (Pere Ubu) EML 101 analog synthesizer chirps, S&H bursts & sirens playing"
+  ":george_had_a_hat" -> Just "🎩 Pere Ubu 'George Had a Hat' (1982) off-kilter post-punk groove & Ravenstine EML synth chirps playing"
+  ":georgehadahat"    -> Just "🎩 Pere Ubu 'George Had a Hat' (1982) off-kilter post-punk groove & Ravenstine EML synth chirps playing"
+  ":george"           -> Just "🎩 Pere Ubu 'George Had a Hat' (1982) off-kilter post-punk groove & Ravenstine EML synth chirps playing"
+  ":bailing_man"      -> Just "🎩 Pere Ubu 'Song of the Bailing Man' (1982) avant post-punk & Ravenstine EML synth playing"
+  ":song_of_the_bailing_man" -> Just "🎩 Pere Ubu 'Song of the Bailing Man' (1982) avant post-punk & Ravenstine EML synth playing"
+  ":modern_dance"     -> Just "🏭 Pere Ubu 'The Modern Dance' (1978) industrial train screech & EML oscillator sync sirens playing"
+  ":final_solution"   -> Just "⚡ Pere Ubu 'Final Solution' (1976) garage-punk fuzz-bass drive & twin-oscillator divebombs playing"
   ":neubauten"        -> Just "🔩 Einstürzende Neubauten scrap-metal spring-tank percussion, power-drill noise & Bargeld vocal shriek playing"
   ":einsturzende"     -> Just "🔩 Einstürzende Neubauten scrap-metal spring-tank percussion, power-drill noise & Bargeld vocal shriek playing"
   ":kollaps"          -> Just "🔩 Einstürzende Neubauten 'Kollaps' scrap-metal spring-tank percussion & Bargeld vocal shriek playing"
@@ -456,8 +553,14 @@ lookupPromptMsg p = case p of
   ":neu"              -> Just "⚡ Neu! 'Hallogallo' (1972) Klaus Dinger 4/4 Apache motorik beat & Michael Rother phased guitar drone playing"
   ":hallogallo"       -> Just "⚡ Neu! 'Hallogallo' (1972) Klaus Dinger 4/4 Apache motorik beat & Michael Rother phased guitar drone playing"
   ":motorik"          -> Just "⚡ Neu! 'Hallogallo' (1972) Klaus Dinger 4/4 Apache motorik beat & Michael Rother phased guitar drone playing"
-  ":krautrock"        -> Just "⚡ Neu! 'Hallogallo' (1972) Klaus Dinger 4/4 Apache motorik beat & Michael Rother phased guitar drone playing"
-  ":kraut"            -> Just "⚡ Neu! 'Hallogallo' (1972) Klaus Dinger 4/4 Apache motorik beat & Michael Rother phased guitar drone playing"
+  ":krautrock"        -> Just "⚡ Neu! (1972–1975) Krautrock motorik beat & Michael Rother phased guitar drone playing"
+  ":kraut"            -> Just "⚡ Neu! (1972–1975) Krautrock motorik beat & Michael Rother phased guitar drone playing"
+  ":negativland"      -> Just "🔨 Neu! 'Negativland' (1972) industrial jackhammer drill, bowed metal & cavernous motorik groove playing"
+  ":fur_immer"        -> Just "⚡ Neu! 'Für Immer' (1973) hypnotic motorik drive & distorted guitar drone playing"
+  ":isi"              -> Just "🌅 Neu! 'Isi / Neu! 75' (1975) soaring melodic Kosmische glide & Harmonium pads playing"
+  ":seeland"          -> Just "🌅 Neu! 'Seeland' (1975) warm Kosmische Harmonium pads & clean chorus guitar playing"
+  ":neu75"            -> Just "🌅 Neu! 'Neu! 75' (1975) dual-drummer Kosmische glide & proto-punk motorik playing"
+  ":hero"             -> Just "🔥 Neu! 'Hero' (1975) Klaus Dinger overdriven proto-punk double-snare motorik surge playing"
   ":kerosene"         -> Just "🎸 Steve Albini 'Kerosene' (Big Black 1986) aluminum-neck guitar drone, searing tritone riffs & Roland drum machine playing"
   ":ker"              -> Just "🎸 Steve Albini 'Kerosene' (Big Black 1986) aluminum-neck guitar drone, searing tritone riffs & Roland drum machine playing"
   ":passing"          -> Just "🎸 Steve Albini 'Passing Complexion' (Big Black 1986) razor-sharp guitar scrapes, buzzsaw overdrive & jagged syncopations playing"
@@ -469,6 +572,39 @@ lookupPromptMsg p = case p of
   ":shellac"          -> Just "🎸 Shellac (Steve Albini) Travis Bean TB1000S, Intersound IVP preamp & explosive dynamic tension playing"
   ":bad_penny"        -> Just "🎸 Big Black 'Bad Penny' industrial noise-rock grinding power riff playing"
   ":badpenny"         -> Just "🎸 Big Black 'Bad Penny' industrial noise-rock grinding power riff playing"
+  ":chrome"           -> Just "🚀 Chrome (Damon Edge & Helios Creed) space-punk acid fuzz guitar, machine loops & alien sirens playing"
+  ":half_machine"     -> Just "🚀 Chrome 'Half Machine Lip Moves' (1979) space-punk acid fuzz guitar, machine loops & alien sirens playing"
+  ":alien_soundtracks" -> Just "🚀 Chrome 'Alien Soundtracks' (1977) space-punk acid fuzz guitar, machine loops & alien sirens playing"
+  ":alien"            -> Just "🚀 Chrome 'Alien Soundtracks' space-punk acid fuzz guitar, machine loops & alien sirens playing"
+  ":helios"           -> Just "🚀 Chrome (Helios Creed) acid fuzz guitar feedback & sci-fi space-punk playing"
+  ":damon_edge"       -> Just "🚀 Chrome (Damon Edge) tape loop cutups, machine rhythm & alien sirens playing"
+  ":chr"              -> Just "🚀 Chrome (Damon Edge & Helios Creed) space-punk acid fuzz guitar, machine loops & alien sirens playing"
+  ":siren"            -> Just "🚨 Emergency Siren: European two-tone horn, wailing alarm, ambulance Yelp & air raid klaxon playing"
+  ":fire_engine"      -> Just "🚒 Fire Engine: European two-tone Martinshorn / US mechanical siren wail & diesel rumble playing"
+  ":fire_alarm"       -> Just "🚨 Fire Alarm: Code-3 temporal evacuation claxon horn & school bell alarm playing"
+  ":ambulance"        -> Just "🚑 Ambulance: Rapid electronic Yelp/Wail siren with Doppler shift playing"
+  ":air_raid"         -> Just "📢 Air Raid Siren: Cold War civil defense mechanical siren spin-up groan & peak wail playing"
+  ":alarm"            -> Just "🚨 Emergency warning siren and evacuation claxon playing"
+  ":sir"              -> Just "🚨 Emergency Siren: European two-tone horn, wailing alarm, ambulance Yelp & air raid klaxon playing"
+  ":fe"               -> Just "🚒 Fire Engine: European two-tone Martinshorn / US mechanical siren wail & diesel rumble playing"
+  ":fa"               -> Just "🚨 Fire Alarm: Code-3 temporal evacuation claxon horn & school bell alarm playing"
+  ":ambl"             -> Just "🚑 Ambulance: Rapid electronic Yelp/Wail siren with Doppler shift playing"
+  ":ara"              -> Just "📢 Air Raid Siren: Cold War civil defense mechanical siren spin-up groan & peak wail playing"
+  ":helicopter"       -> Just "🚁 Helicopter: Concussive rotor blade chop, turboshaft jet engine whine & Doppler flyby playing"
+  ":chopper"          -> Just "🚁 Helicopter: Concussive rotor blade chop, turboshaft jet engine whine & Doppler flyby playing"
+  ":copter"           -> Just "🚁 Helicopter: Concussive rotor blade chop, turboshaft jet engine whine & Doppler flyby playing"
+  ":heli"             -> Just "🚁 Helicopter: Concussive rotor blade chop, turboshaft jet engine whine & Doppler flyby playing"
+  ":hlc"              -> Just "🚁 Helicopter: Concussive rotor blade chop, turboshaft jet engine whine & Doppler flyby playing"
+  ":chp"              -> Just "🚁 Helicopter: Concussive rotor blade chop, turboshaft jet engine whine & Doppler flyby playing"
+  ":washing_machine"  -> Just "🧺 Washing Machine: Rhythmic agitation motor cycles, sloshing water & high-speed spin cycle whine playing"
+  ":washer"           -> Just "🧺 Washing Machine: Rhythmic agitation motor cycles, sloshing water & high-speed spin cycle whine playing"
+  ":dishwasher"       -> Just "🍽️ Dishwasher: Rotating spray arms, pressurized water jets & circulation pump hum playing"
+  ":dish_washer"      -> Just "🍽️ Dishwasher: Rotating spray arms, pressurized water jets & circulation pump hum playing"
+  ":appliances"       -> Just "🧺 Domestic Appliances: Washing machine agitation/spin cycles & dishwasher rotating water sprayers playing"
+  ":appliance"        -> Just "🧺 Domestic Appliances: Washing machine agitation/spin cycles & dishwasher rotating water sprayers playing"
+  ":wash"             -> Just "🧺 Washing Machine: Rhythmic agitation motor cycles, sloshing water & high-speed spin cycle whine playing"
+  ":dwash"            -> Just "🍽️ Dishwasher: Rotating spray arms, pressurized water jets & circulation pump hum playing"
+  ":wm"               -> Just "🧺 Washing Machine: Rhythmic agitation motor cycles, sloshing water & high-speed spin cycle whine playing"
   -- Short 1-3 letter / acronym prompt aliases
   ":tec"              -> Just "⚡ 4/4 136 BPM Techno Layer added to A/V Studio tracks"
   ":tc"               -> Just "⚡ 4/4 136 BPM Techno Layer added to A/V Studio tracks"
@@ -634,11 +770,17 @@ splitFaveItems raw =
                       , "drwho", "dw", "delia", "radiophonic", "bbc"
                       , "tee", "kw", "kraftwerk", "transeurope", "autobahn", "ab"
                       , "halleluwah", "hallewah", "can", "tago_mago", "vitamin_c", "hal"
-                      , "neu", "hallogallo", "motorik", "kraut"
+                      , "neu", "hallogallo", "motorik", "krautrock", "kraut", "negativland", "fur_immer", "isi", "seeland", "neu75", "hero"
                       , "techno", "mary", "monks", "gyuto", "thunder", "lightning", "rain", "wind", "whale", "metal", "anvil", "zappa", "marimba"
                       , "isorhythm", "iso", "neubauten", "coil", "walkingbass", "djent", "ipanema", "moroder", "cabaret_voltaire", "cv", "nag", "no_escape", "slugging"
+                      , "pere_ubu", "pereubu", "ubu", "allen_ravenstine", "allen", "ravenstine", "george_had_a_hat", "georgehadahat", "george", "bailing_man", "song_of_the_bailing_man", "modern_dance", "final_solution"
                       , "texas", "chainsaw", "chainsaw_rev", "chainsaw_idle", "chainsaw_cut", "saw", "very_friendly", "throbbing_gristle", "tg", "chug", "industrial_chug"
                       , "flute", "whistle", "medieval", "brushes", "kickdrum", "seagulls", "duck", "splash", "fireworks", "crying"
+                      , "chrome", "half_machine", "alien_soundtracks", "alien", "helios", "damon_edge", "chr"
+                      , "siren", "fire_engine", "fire_alarm", "ambulance", "air_raid", "alarm", "sir", "fe", "fa", "ambl", "ara"
+                      , "helicopter", "chopper", "copter", "heli", "hlc", "chp"
+                      , "washing_machine", "washer", "dishwasher", "dish_washer", "appliances", "appliance", "wash", "dwash", "wm"
+                      , "voice", "formant", "vocal", "vow"
                       ]
 
 formatAddFaveResult :: [String] -> String
@@ -661,6 +803,29 @@ setCommaModeCmd cm = do
     CommaArrayAutoSemi    -> return "Comma mode set to M=1 (Array/range internal commas enabled with Auto-Semicolon)"
     CommaArrayDoubleSpace -> return "Comma mode set to M=2 (Array/range internal commas enabled with Double-Space Comma)"
     CommaArrayForceSemi   -> return "Comma mode set to M=3 (Array/range internal commas enabled with Force Semicolon)"
+
+setHODisplayModeCmd :: HODisplayMode -> Eval String
+setHODisplayModeCmd mode = do
+  setHODisplayMode mode
+  purgeCaches
+  case mode of
+    HOText   -> return "Hyperoperation display mode set to '(HO: n)' text notation"
+    HOCanon  -> return "Hyperoperation display mode set to Canon notation (<^> .. ~~~~~^~~~~~, levels 4-50)"
+    HOArrows -> return "Hyperoperation display mode set to standard arrow+superscript (↑ⁿ⁻²)"
+
+getMaxRangeTermsDisplayedCmd :: Eval String
+getMaxRangeTermsDisplayedCmd = do
+  n <- getMaxRangeTermsDisplayed
+  return $ "Max range terms displayed (N): " ++ show n
+
+setMaxRangeTermsDisplayedCmd :: String -> Eval String
+setMaxRangeTermsDisplayedCmd raw =
+  case readMaybe raw of
+    Just n | n >= 1 -> do
+      setMaxRangeTermsDisplayed n
+      purgeCaches
+      return $ "Max range terms displayed (N) set to " ++ show n
+    _ -> return $ "Invalid value for N: '" ++ raw ++ "'. Expected a positive integer (>= 1)."
 
 -- A
 replayLastCmd :: Eval String
@@ -994,7 +1159,7 @@ parseExtraIsoParams nNotes nTaleaSteps = foldM step ("organ", Nothing, Nothing)
                                  then Left "Quarter note tempo specified more than once"
                                  else Right (curInst, Just t, curVols)
           _ -> Left ("Invalid tempo value in isorhythm prompt: " ++ part)
-      | all (\c -> isAlpha c || c == '_') part =
+      | all (\c -> isAlpha c || c == '_' || isDigit c) part =
           let norm = map toLower part
               supportedInsts =
                 [ "organ", "portative", "portative_organ"
@@ -1015,11 +1180,13 @@ parseExtraIsoParams nNotes nTaleaSteps = foldM step ("organ", Nothing, Nothing)
                 , "ondes", "ondesmartenot"
                 , "chug"
                 , "marimba", "zappa"
+                , "audio", "sample", "imported", "wav"
                 ]
+              isAudioInst s = "audio" `isPrefixOf` s || "sample" `isPrefixOf` s || "track" `isPrefixOf` s || s `elem` ["imported", "wav"]
           in if curInst /= "organ"
                then Left "Instrument specified more than once in isorhythm prompt"
-               else if norm `notElem` supportedInsts
-                 then Left ("Unsupported isorhythm instrument: '" ++ part ++ "'. Supported: organ, lute, recorder, vielle, crumhorn, shawm, sackbut, hurdygurdy, dulcimer, voice, albini, fripp, mellotron, theremin, moog, ondes, chug, marimba")
+               else if norm `notElem` supportedInsts && not (isAudioInst norm)
+                 then Left ("Unsupported isorhythm instrument: '" ++ part ++ "'. Supported: organ, lute, recorder, vielle, crumhorn, shawm, sackbut, hurdygurdy, dulcimer, voice, albini, fripp, mellotron, theremin, moog, ondes, chug, marimba, audio, sample")
                  else Right (norm, curTempo, curVols)
       | otherwise = Left ("Unrecognized isorhythm parameter: '" ++ part ++ "'")
 
@@ -1078,5 +1245,28 @@ formatCustomIsorhythmInfo (CustomIsoInfo notes talea inst tempo vols cNotes c16t
       let pct :: Int
           pct = round (v * 100)
       in show pct ++ "%"
+
+--------------------------------------------------------------------------------
+-- Morpheme Table & Dictionary Inspection (:matrix, :table, :morpheme)
+--------------------------------------------------------------------------------
+formatMorphemeMatrix :: String
+formatMorphemeMatrix =
+  let cList = filter (/= 'v') consonants
+      v1 = ["a", "e", "i", "o", "u", "y"]
+      v2 = ["A", "E", "I", "O", "U", "Y"]
+      pad s n = s ++ replicate (max 0 (n - length s)) ' '
+      row c = pad [c] 2 ++ " | " ++ unwords (map (\v -> pad (c : v) 3) v1) ++ " | " ++ unwords (map (\v -> pad (c : v) 3) v2) ++ " |  " ++ [c]
+      header = "   | Bank 1: a e i o u y   | Bank 2: A E I O U Y   | Trunc\n"
+            ++ "---+-----------------------+-----------------------+------\n"
+      rows = unlines (map row cList)
+  in "📜 Lutu Phonotactic Morpheme Matrix (19 Consonants × 12 Vowels):\n" ++ header ++ rows
+
+formatMorphemeInfo :: String -> String
+formatMorphemeInfo m = case getMorphemeMeta m of
+  Just (cat, desc, arity) ->
+    "Morpheme '" ++ m ++ "': Category=" ++ cat ++ " • Description=" ++ desc ++ " • Arity=" ++ show arity
+  Nothing ->
+    "Morpheme '" ++ m ++ "': Not found in standard morpheme dictionary"
+
 
 

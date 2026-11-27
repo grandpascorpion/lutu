@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+  <meta charset='UTF-8'>
+  <meta name='viewport' content='width=device-width, initial-scale=1.0'>
+  <title>Lutu Studio - Special Prompts Directory &amp; Favorites</title>
+  <link rel='preconnect' href='https://fonts.googleapis.com'>
+  <link rel='preconnect' href='https://fonts.gstatic.com' crossorigin>
+  <link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap' rel='stylesheet'>
+  <style>
+    :root {
+      --bg-color: #0a0e17;
+      --card-bg: #111827;
+      --accent-color: #00ff66;
+      --border-color: rgba(255, 255, 255, 0.12);
+      --text-muted: #94a3b8;
+      --pink-accent: #ec4899;
+      --blue-accent: #38bdf8;
+      --amber-accent: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-color);
+      color: #e2e8f0;
+      font-family: 'JetBrains Mono', 'Fira Code', monospace;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 16px;
+      background: rgba(17, 24, 39, 0.95);
+      border-bottom: 1px solid var(--border-color);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      backdrop-filter: blur(8px);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .header-left { display: flex; align-items: center; gap: 12px; }
+    .header-title { color: var(--pink-accent); font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 6px; }
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 16px;
+      background: rgba(15, 23, 42, 0.8);
+      border-bottom: 1px solid var(--border-color);
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .filter-group { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+    .prompt-filter-btn {
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      border-radius: 4px;
+      border: 1px solid var(--border-color);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all 0.15s;
+      font-family: inherit;
+    }
+    .prompt-filter-btn:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+    .prompt-filter-btn.active { background: var(--pink-accent); color: #000; border-color: var(--pink-accent); }
+    .search-input {
+      background: rgba(0, 0, 0, 0.6);
+      border: 1px solid var(--border-color);
+      border-radius: 4px;
+      color: #fff;
+      padding: 4px 10px;
+      font-size: 12px;
+      width: 220px;
+      font-family: inherit;
+    }
+    .search-input:focus { outline: none; border-color: var(--pink-accent); }
+    #promptListContainer {
+      flex: 1;
+      padding: 12px 16px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 8px;
+      align-content: start;
+      overflow-y: auto;
+    }
+    .prompt-item-row {
+      display: grid;
+      grid-template-columns: 32px 225px 85px 1fr 65px 75px 85px 65px;
+      align-items: center;
+      gap: 8px;
+      background: rgba(17, 24, 39, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 5px;
+      padding: 4px 8px;
+      min-height: 34px;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    .prompt-item-row:hover {
+      background: rgba(30, 41, 59, 0.85);
+      border-color: rgba(236, 72, 153, 0.4);
+    }
+    .action-btn {
+      border-radius: 3px;
+      font-size: 9.5px;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 3px 6px;
+      font-family: inherit;
+      transition: transform 0.08s, filter 0.1s;
+      white-space: nowrap;
+    }
+    .action-btn:active { transform: scale(0.96); }
+    .btn-audition { background: rgba(56, 189, 248, 0.15); border: 1px solid #38bdf8; color: #38bdf8; }
+    .btn-audition:hover { background: #38bdf8; color: #000; }
+    .btn-add { background: rgba(0, 255, 102, 0.15); border: 1px solid var(--accent-color); color: var(--accent-color); }
+    .btn-add:hover { background: var(--accent-color); color: #000; }
+    .btn-copy { background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.2); color: #cbd5e1; }
+    .btn-copy:hover { background: rgba(255, 255, 255, 0.2); color: #fff; }
+    .btn-fave { background: none; border: none; font-size: 15px; cursor: pointer; padding: 0; line-height: 1; }
+    footer {
+      padding: 8px 16px;
+      background: rgba(17, 24, 39, 0.95);
+      border-top: 1px solid var(--border-color);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10.5px;
+      color: var(--text-muted);
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .toast-box {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid var(--pink-accent);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7);
+      border-radius: 6px;
+      padding: 10px 16px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #fff;
+      z-index: 1000;
+      transform: translateY(80px);
+      opacity: 0;
+      transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+      pointer-events: none;
+    }
+    .toast-box.show { transform: translateY(0); opacity: 1; }
+    .prompt-tooltip-box {
+      position: fixed;
+      display: none;
+      z-index: 99999;
+      pointer-events: none;
+      background: rgba(13, 20, 36, 0.96);
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.8), 0 0 14px rgba(56, 189, 248, 0.25);
+      border-radius: 6px;
+      padding: 10px 14px;
+      max-width: 380px;
+      color: #e2e8f0;
+      font-size: 12px;
+      line-height: 1.45;
+      backdrop-filter: blur(8px);
+      transition: opacity 0.08s ease;
+    }
+  </style>
+</head>
+<body>
+  <div id='promptTooltip' class='prompt-tooltip-box'></div>
+  <header>
+    <div class='header-left'>
+      <div class='header-title'>📜 Special REPL Prompts Directory &amp; Favorites</div>
+    </div>
+    <div style='display: flex; align-items: center; gap: 8px;'>
+      <button type='button' id='btnOpenAVStudio' onclick='openAVStudioWindow()' class='action-btn' style='background: rgba(0, 255, 102, 0.15); border: 1px solid var(--accent-color); color: var(--accent-color); padding: 5px 12px; font-size: 11px;' title='Open A/V Studio console in Lutu'>🔊 Open A/V Studio</button>
+    </div>
+  </header>
+  <div class='toolbar'>
+    <div class='filter-group'>
+      <button type='button' class='prompt-filter-btn active' id='pfAll' onclick='setPromptFilter("all")'>All Prompts</button>
+      <button type='button' class='prompt-filter-btn' id='pfFavorites' onclick='setPromptFilter("favorites")' style='color: #fbbf24; border-color: #fbbf24;'>⭐ Favorites</button>
+      <button type='button' class='prompt-filter-btn' id='pfAmbient' onclick='setPromptFilter("ambient")'>🌌 Ambient</button>
+      <button type='button' class='prompt-filter-btn' id='pfGuitar' onclick='setPromptFilter("guitar")'>🎸 Guitars</button>
+      <button type='button' class='prompt-filter-btn' id='pfSynth' onclick='setPromptFilter("synth")'>🎹 Synths</button>
+      <button type='button' class='prompt-filter-btn' id='pfAtmo' onclick='setPromptFilter("atmo")'>🌩️ Atmosphere</button>
+      <button type='button' class='prompt-filter-btn' id='pfAcoustic' onclick='setPromptFilter("acoustic")'>🎻 Acoustic</button>
+      <button type='button' class='prompt-filter-btn' id='pfIndustrial' onclick='setPromptFilter("industrial")'>🏭 Industrial</button>
+      <button type='button' class='prompt-filter-btn' id='pfNoise' onclick='setPromptFilter("noise")' style='color: #ec4899; border-color: #ec4899;'>⚡ Noise</button>
+    </div>
+    <div style='display: flex; align-items: center; gap: 8px;'>
+      <div style='display: flex; align-items: center; gap: 4px;' title='Audition Preview Volume (Independent of Master Volume)'>
+        <span style='font-size: 10px; color: var(--text-muted); font-weight: 700;'>Aud Vol:</span>
+        <input type='range' id='auditionVolSlider' min='0' max='1.5' step='0.05' value='0.65' oninput='updateAuditionVolume(this.value)' style='width: 65px; accent-color: #38bdf8;'>
+        <input type='number' id='auditionVolNum' min='0' max='150' step='5' value='65' class='modal-num-input' style='color: #38bdf8; width: 42px; font-size: 10px; padding: 1px 2px; text-align: center;' oninput='updateAuditionVolume((parseFloat(this.value)||0)/100)'>
+      </div>
+      <input type='text' id='promptSearchInput' class='search-input' placeholder='🔍 Search prompts, aliases...' oninput='filterPromptDirectory()' style='width: 170px;'>
+    </div>
+  </div>
+  <div id='promptListContainer'>
+    <!-- Populated dynamically via renderPromptDirectory() -->
+  </div>
+  <footer>
+    <div>
+      <span>Commands: <code>addfave &lt;expr&gt;</code>, <code>delfave &lt;expr&gt;</code>, <code>favorites</code>, <code>list</code>, <code>list window</code>. Variation seeds: append 1-99 (e.g. <code>heroes42</code>).</span>
+    </div>
+    <div style='display: flex; align-items: center; gap: 12px;'>
+      <span id='faveCountBadge' style='color: #fbbf24; font-weight: 700;'>Favorites Saved (Cookie)</span>
+    </div>
+  </footer>
+  <div id='toastNotification' class='toast-box'></div>
+  <script>
+    
+        const allPromptDirectoryData = [
+          { cmd: ':mellotron', alias: ':mel', title: 'Mellotron Strings', cat: 'acoustic', desc: 'Lush 1970s M400 tape-replay string section with mechanical flutter, wow, and warm analog tape saturation.', dur: 6.0, ranges: 'Seeds 1–33: Violin & Cello Ensemble • 34–66: 3-Violin Chamber Air • 67–99: Octave Strings with Tape Saturation' },
+          { cmd: ':choir', alias: ':ch', title: 'Disembodied Choir Voices', cat: 'ambient', desc: 'Haunting 5-formant ethereal vocal resonator pad with slow breathing vowel morphing and microtonal drift.', dur: 7.0, ranges: 'Seeds 1–33: Vowel [a]-[o] Ethereal Pad • 34–66: Soprano High Shimmer [i]-[u] • 67–99: Low Baritone/Tenor Sub-Choral Drone' },
+          { cmd: ':voice', alias: ':formant', title: 'Human Voice Formant Synth', cat: 'ambient', desc: 'Articulate glottal pulse-and-breath 3-formant (F1/F2/F3) vocal tract synthesizer supporting explicit vowels (voice a e i o u) and Hz formant triples (formant 730,1090,2440).', dur: 6.5, ranges: 'Seeds 1–25: Tenor/Baritone Glottal [a]-[o]-[u] • 26–50: Soprano/Alto Bright [e]-[i]-[a] • 51–75: Bass Sub-Glottal Chest Chant • 76–100: Custom Vowel / F1-F2-F3 Morphing Choir' },
+          { cmd: ':heroes', alias: ':hr', title: 'Heroes Singing Guitar', cat: 'guitar', desc: 'David Bowie / Robert Fripp soaring feedback guitar with singing 5th overtone, slow vibrato, and tape delay.', dur: 6.5, ranges: 'Seeds 1–33: Sustained 5th Overtone Lead • 34–66: Octave Harmonic Feedback • 67–99: Dual-Note EBow Drone with Tape Echo' },
+          { cmd: ':fripp', alias: ':fr', title: 'Frippertronics Tape Loop', cat: 'ambient', desc: 'Robert Fripp dual Revox tape-loop sound-on-sound delay accumulating layered modal chords with warm HF roll-off.', dur: 8.0, ranges: 'Seeds 1–25: D Dorian/Lydian (4.2s cycle) • 26–50: C Lydian Shimmer (4.6s cycle) • 51–75: A Aeolian Tape Decay (3.8s cycle) • 76–99: E Minor Dark Drone (4.0s cycle)' },
+          { cmd: ':eno', alias: ':amb', title: 'Brian Eno Ambient Landscape', cat: 'ambient', desc: 'Sparse generative tape-slowed piano and celestial bell harmonics over deep warm sub-bass drone landscape.', dur: 8.5, ranges: 'Seeds 1–33: Slowed Acoustic Piano Drops • 34–66: Celestial Glass Harmonics • 67–99: Warm Low-Frequency Ambient Horizon' },
+          { cmd: ':shepard', alias: ':shp', title: 'Shepard Tone Glissando', cat: 'synth', desc: 'Infinitely rising Shepard-Risset pitch glissando illusion spanning 8 octave-spaced sine waves with Gaussian envelope.', dur: 7.0, ranges: 'Seeds 1–50: Infinitely Rising Glissando Spiral • 51–99: Infinitely Descending Glissando Chasm' },
+          { cmd: ':splash', alias: ':spl', title: 'Water Splash Acoustic', cat: 'acoustic', desc: 'Physical acoustic water surface impact with low plunge thump, rising Minnaert bubble chirps, and droplet spray.', dur: 3.5, ranges: 'Seeds 1–33: Deep Heavy Plunge Thump • 34–66: Resonant Minnaert Air Bubbles • 67–99: High Droplet Spray Scatter' },
+          { cmd: ':isorhythm', alias: ':iso', title: 'Medieval Isorhythm', cat: 'acoustic', desc: '14th-century Ars Nova Talea duration cycle and Color pitch cycle with multi-timbral modal voices.', dur: 8.0, ranges: 'Seeds 1–33: 5-Beat Talea / 7-Note Color • 34–66: 7-Beat Talea / 11-Note Color • 67–99: Compound Polymetric Color Rotations' },
+          { cmd: ':monks', alias: ':mnk', title: 'Gyuto Tantric Monks', cat: 'atmo', desc: 'Deep Tibetan Gyuto multiphonic throat chant with resonant subterranean overtone drone.', dur: 6.0, ranges: 'Seeds 1–33: Sub-Octave Fundamental (55–65 Hz) • 34–66: 5th & 6th Multiphonic Overtones • 67–99: Deep Tantric Temple Resonant Drone' },
+          { cmd: ':thunder', alias: ':th', title: 'Thunder & Lightning', cat: 'atmo', desc: 'Atmospheric electrostatic crack, explosive shockwave, and deep rumbling acoustic dispersion.', dur: 6.5, ranges: 'Seeds 1–33: Distant Rolling Thunder Rumblings • 34–66: Close Proximity Lightning Crack & Shockwave • 67–99: Ground-Shaking Direct Strike Blast & Deep Sub-Bass' },
+          { cmd: ':rain', alias: ':rn', title: 'Rain Atmosphere', cat: 'atmo', desc: 'Soothing rain soundscape with stochastic micro-droplet scatter and filtered white noise.', dur: 5.5, ranges: 'Seeds 1–33: Gentle Window Micro-Droplet Drizzle • 34–66: Steady Resonant Rainfall on Canopy • 67–99: Heavy Downpour with Roof Drainage' },
+          { cmd: ':wind', alias: ':wd', title: 'Howling Wind Gusts', cat: 'atmo', desc: 'Resonant howling and whistling wind gusts with dynamic bandpass sweeps.', dur: 6.0, ranges: 'Seeds 1–25: Mountain Blizzard Whistle • 26–50: Desert Sandstorm Vortex • 51–75: Eerie Cavern Cavity Rumble • 76–99: Arctic Gale Fast-Attack Blast' },
+          { cmd: ':whale', alias: ':wh', title: 'Whale Song Vocalization', cat: 'atmo', desc: 'Oceanic cetacean vocalizations with deep sub-aquatic sweeps and frequency chirps.', dur: 5.5, ranges: 'Seeds 1–15: Humpback Soaring Sweeping Arc • 16–30: Blue Whale Infrasonic Moan (42–68 Hz) • 31–45: Sperm Whale Echolocation Clicks • 46–60: Orca High Whistle (800–2200 Hz) • 61–75: Beluga Sea Canary Chirps • 76–99: Bubble-Net Feeding Groans' },
+          { cmd: ':metal', alias: ':met', title: 'Industrial Metal Percussion', cat: 'industrial', desc: 'Heavy metallic anvil strikes, clang overtones, and industrial reverberations.', dur: 3.2, ranges: 'Seeds 1–33: Heavy Hammer Sub Impact (95→32 Hz) • 34–66: Inharmonic Steel Plate Clusters • 67–99: Friction Scraping & Prolonged Anvil Decay' },
+          { cmd: ':zappa', alias: ':zap', title: 'Zappa Rosewood Marimba', cat: 'acoustic', desc: 'Frank Zappa-style complex polyrhythmic tuplets on physical rosewood acoustic marimba.', dur: 3.6, ranges: 'Seeds 1–25: 11:4 & 13:8 Compound Shifting Tuplets • 26–50: Lydian Dominant Leaps • 51–75: Metric Modulations (7:4, 5:4) • 76–99: Two-Handed Rosewood Polyrhythms' },
+          { cmd: ':ligeti', alias: ':lig', title: 'Ligeti Choir Cloud', cat: 'atmo', desc: 'Micropolyphonic 20-voice choral cluster inspired by Lux Aeterna and 2001: A Space Odyssey.', dur: 8.0, ranges: 'Seeds 1–33: Microtonal Glissando Drift (±15-45¢) • 34–66: Pure Vocal Vowel Formant Swarm • 67–99: Dense Micropolyphonic Spatial Cluster' },
+          { cmd: ':whitehouse', alias: ':whh', title: 'Whitehouse Noise Burst', cat: 'noise', desc: 'Crushing velocity noise blast inspired by early power electronics pioneers.', dur: 3.0, ranges: 'Seeds 1–33: Crushing Saturated Noise Blast • 34–66: Resonant Screaming Filter Edge • 67–99: Sub-Harmonic Rumble & Searing Treble Wall' },
+          { cmd: ':japanoise', alias: ':jn', title: 'Japanoise Analog Feedback', cat: 'noise', desc: 'Screeching harmonic analog feedback loops inspired by Merzbow and Hanatarash.', dur: 4.0, ranges: 'Seeds 1–33: Piercing High Resonant Screech • 34–66: Violent Beating Feedback Modulation • 67–99: Industrial Metal Sheet Crumple & Wall' },
+          { cmd: ':texas', alias: ':tx', title: 'Texas Chainsaw Drone', cat: 'industrial', desc: 'Twin two-stroke motor engine roar and menacing mechanical vibration drone.', dur: 5.5, ranges: 'Models 0–5 across seeds: M0 (Cold 2-Stroke Idle 38 Hz) • M1 (Manic Throttle Scream 130 Hz) • M2 (Visceral Drag Bog-Down 32 Hz) • M3 (Rusted Chain Slap & Chatter) • M4 (Twin Motor Beating 3.4 Hz) • M5 (Erratic Throttle Stutter)' },
+          { cmd: ':shining', alias: ':shn', title: 'The Shining Atmosphere', cat: 'atmo', desc: 'Eerie horror acoustic pad inspired by Penderecki Threnody and Kubrick The Shining.', dur: 8.0, ranges: 'Seeds 1–33: Dies Irae Moog Drone • 34–66: Screaming Penderecki String Clusters • 67–99: Cinematic Heartbeat Thuds & Overlook Winter Wind' },
+          { cmd: ':techno', alias: ':tec', title: 'Techno Superimposed Layer', cat: 'synth', desc: 'Four-on-the-floor driving kick drum with acid bassline and aggressive synth stabs.', dur: 3.5, ranges: 'Seeds 1–33: 4-on-Floor Punchy Kick & Sub Bass • 34–66: Acid Resonant 303 Squelch Pattern • 67–99: Peak-Time Warehouse Rave Stabs & Hats' },
+          { cmd: ':mary', alias: ':mry', title: 'Mary Had A Little Lamb', cat: 'acoustic', desc: 'Classic cheerful diatonic nursery rhyme melody with warm bell synth timbre.', dur: 4.0, ranges: 'Seeds 1–33: Pure Celesta Bell Diatonic • 34–66: Music Box Mechanical Tinkles • 67–99: Bright Chime Arpeggiated Melody' },
+          { cmd: ':feedback', alias: ':fb', title: 'Larsen Guitar Feedback', cat: 'guitar', desc: 'Runaway guitar amplifier speaker feedback swell and screeching acoustic sustain.', dur: 4.5, ranges: 'Seeds 1–33: Singing 5th Overtone Feedback Swell • 34–66: High-Octave Screech & Microtonal Flutter • 67–99: Sub-Harmonic Amplifier Howl & Resonant Bloom' },
+          { cmd: ':elephant', alias: ':el', title: 'Elephant Trumpet', cat: 'acoustic', desc: 'Realistic physical acoustic elephant trumpet call with nasal vocal tract formant sweeps.', dur: 4.0, ranges: 'Seeds 1–33: Trumpeting Alarm Blast • 34–66: Resonant Rumble Call • 67–99: Nasal Formant Slur Call' },
+          { cmd: ':gunshot', alias: ':gun', title: 'Gunshot Shockwave', cat: 'acoustic', desc: 'Sharp supersonic acoustic shockwave crack followed by deep low-frequency dissipation.', dur: 2.5, ranges: 'Seeds 1–33: Supersonic Rifle Crack & Open Field Echo • 34–66: Heavy Pistol Close Blast • 67–99: Sub-Bass Cannon Impact & Deep Dissipation' },
+          { cmd: ':pinkfloyd', alias: ':pf', title: 'Syd Barrett Farfisa', cat: 'vintage', desc: '1967 psychedelic rock Farfisa Compact Duo organ with vibrato and Binson Echorec delay.', dur: 5.0, ranges: 'Seeds 1–33: Farfisa Flute/Reed Psychedelic Run • 34–66: Binson Echorec Multi-Tap Shimmer • 67–99: Swirling Rotary Speaker Organ Chords' },
+          { cmd: ':todie', alias: ':td', title: 'Whitehouse To Die', cat: 'noise', desc: 'Searing power electronics wall with high-frequency resonant squeal.', dur: 4.0, ranges: 'Seeds 1–33: Searing Treble Resonant Screech • 34–66: Full-Spectrum Crushing Distortion • 67–99: Dual-Frequency Power Electronics Intermodulation' },
+          { cmd: ':whitewhip', alias: ':ww', title: 'Whitehouse The White Whip', cat: 'noise', desc: 'Heavy distorted rhythmic industrial pulses and analog distortion shaper.', dur: 4.0, ranges: 'Seeds 1–33: Rhythmic Slag Pulses • 34–66: Distorted Whipping Transients • 67–99: Heavy Industrial Monolith Beat' },
+          { cmd: ':hamburgerlady', alias: ':hl', title: 'TG Hamburger Lady', cat: 'industrial', desc: 'Throbbing Gristle tape loop with Christopherson gurgling vocal filter modulation.', dur: 6.0, ranges: 'Seeds 1–33: Sinister Low Gurgling Resonator • 34–66: Formant Vocal Tape Flutter • 67–99: Distorted Anaesthetic Tone Drone' },
+          { cmd: ':insects', alias: ':ins', title: 'Summer Nocturnal Insects', cat: 'atmo', desc: 'Cicada high-frequency stridulation swarm and cricket chirps.', dur: 6.0, ranges: 'Seeds 1–33: Daytime High Cicada Stridulation • 34–66: Night Rhythmic Cricket Chirps • 67–99: Dense Mixed Summer Night Field Swarm' },
+          { cmd: ':stockhausen', alias: ':stk', title: 'Stockhausen Studio', cat: 'vintage', desc: '1950s Cologne WDR electronic studio impulses, ring modulation, and filtered impulses.', dur: 5.0, ranges: 'Seeds 1–33: Sine Pulse Trains & Impulses • 34–66: Ring Modulated Variable Sinusoids • 67–99: Filtered White Noise Slices & Pure Test Tones' },
+          { cmd: ':preparedpiano', alias: ':pp', title: 'Cage Prepared Piano', cat: 'acoustic', desc: 'John Cage acoustic grand piano prepared with rubber wedges, screws, and mutes.', dur: 4.0, ranges: 'Seeds 1–33: Rubber Wedge Muted Woody Thuds • 34–66: Metal Bolt Resonant Clangs • 67–99: Mixed Prepared Acoustic Timbral Clusters' },
+          { cmd: ':random', alias: ':rnd', title: 'Pure Aleatory Entropy', cat: 'synth', desc: 'Stochastic non-deterministic microtonal pitches and chaotic modulation burst.', dur: 4.5, ranges: 'Seeds 1–99: Pure Aleatory Microtonal Stochastic Textures' },
+          { cmd: ':ipanema', alias: ':ip', title: 'Girl From Ipanema', cat: 'acoustic', desc: 'Classic Bossa Nova nylon guitar chords, syncopated rhythm, and jazzy harmonies.', dur: 6.0, ranges: 'Seeds 1–33: Dmaj7 - G7 Syncopated Nylon Strum • 34–66: Em9 - A13 Jazz Bridge Chord Voicings • 67–99: Full Bossa Nova Chord Progression' },
+          { cmd: ':theremin', alias: ':thm', title: 'Theremin Synth', cat: 'vintage', desc: 'Continuous heterodyne sine pitch portamento with expressive Clara Rockmore vibrato.', dur: 5.5, ranges: 'Seeds 1–33: Soaring High Clara Rockmore Vocal Portamento • 34–66: Expressive Mid-Register Melody with Wide Vibrato • 67–99: Ominous Low-Frequency Sci-Fi Glissando' },
+          { cmd: ':glassslide', alias: ':gsl', title: 'Glass Slide Guitar', cat: 'guitar', desc: 'Southern blues Duane Allman glass slide guitar with microtonal slurs and vibrato.', dur: 5.5, ranges: 'Seeds 1–33: Slow Delta Blues Slide Wail • 34–66: Duane Allman High Singing Overdrive Slur • 67–99: Double-Stop Glass Vibrato & Microtonal Bend' },
+          { cmd: ':whammybar', alias: ':whm', title: 'Whammy Bar Guitar', cat: 'guitar', desc: 'Electric guitar whammy bar divebombs, Shoegaze glides, and heavy metal squeals.', dur: 5.0, ranges: 'Seeds 1–14: EVH Slack Dive (-24 semitones scoop) • 15–28: MBV Shoegaze Glide Warble • 29–42: Dimebag High Harmonic Squeal • 43–56: Hendrix Machine-Gun Staccato Dive • 57–70: Slow Reverse Swell • 71–84: Zig-Zag Staircase Plunge • 85–99: Sub-Bass Earthquake Plunge (24 Hz)' },
+          { cmd: ':plane', alias: ':pl', title: 'Jet Aircraft Takeoff', cat: 'atmo', desc: 'Jet aircraft takeoff: soaring dual turbine whistles, Doppler acceleration, and ground-shaking blast.', dur: 6.0, ranges: 'Seeds 1–33: Twin Turbine Spool & High Compressor Whistle • 34–66: Full Afterburner Blast & Low-Frequency Roar • 67–99: Fast Runway Flyby with Doppler Pitch Shift' },
+          { cmd: ':florianhecker', alias: ':fh', title: 'Florian Hecker Microsound', cat: 'synth', desc: 'Algorithmic computer music microsound: stochastic granular clicks and ultra-fast FM chirps.', dur: 4.5, ranges: 'Seeds 1–33: Stochastic Granular Impulse Scatter • 34–66: High-Frequency FM Modulated Chirps • 67–99: Dense Microsound Particle Swarm' },
+          { cmd: ':moroder', alias: ':mor', title: 'Giorgio Moroder Disco Bass', cat: 'synth', desc: 'Driving 16th-note analog disco sequencer bassline with resonant Moog ladder lowpass filter sweep.', dur: 4.0, ranges: 'Seeds 1–33: Driving 16th Octave Pump Bass • 34–66: Resonant Moog Ladder VCF Sweeps • 67–99: Syncopated Euro-Disco Arp Pattern' },
+          { cmd: ':doombass', alias: ':db', title: 'Doom Sludge Bass Drone', cat: 'industrial', desc: 'Crushing low-frequency doom sludge fuzz bass drone with extreme sub-harmonic overdrive distortion.', dur: 6.0, ranges: 'Seeds 1–33: Drop-A Sub-Harmonic Sludge Drone • 34–66: Crushing Fuzz Saturation Wall • 67–99: Earth-Shaking Feedback Growl' },
+          { cmd: ':walkingbass', alias: ':wb', title: 'Jazz Upright Walking Bass', cat: 'acoustic', desc: 'Warm woody acoustic double bass walking line with swing feel and woody body cavity resonance.', dur: 4.0, ranges: 'Seeds 1–33: Blues in F Upright Walking Pattern • 34–66: Autumn Leaves Minor Walking Line • 67–99: Bebop Chromatic Walking Line with Finger Pluck' },
+          { cmd: ':djent', alias: ':dj', title: 'Djent 8-String Guitar Chugs', cat: 'guitar', desc: 'Tight palm-muted 8-string staccato djent guitar chugs with high-gain saturation and punchy attack.', dur: 3.5, ranges: 'Seeds 1–33: Drop-E 8-String Syncopated Thall Chugs • 34–66: Polyrhythmic Staccato Riffing • 67–99: Ultra-Tight Compressed Machine Chugs' },
+          { cmd: ':voltage', alias: ':vlt', title: 'High-Voltage Electricity', cat: 'noise', desc: 'Tesla coil electrical arcs, crackling sparks, Jacob ladder sweep, and 60Hz transformer hum.', dur: 6.0, ranges: 'Seeds 1–33: Continuous 60Hz Resonant Transformer Hum • 34–66: Crackling High-Voltage Electric Arc Sparks • 67–99: Jacob Ladder Rising Resonant Arc Sweep' },
+          { cmd: ':seagulls', alias: ':sg', title: 'Coastal Seagulls', cat: 'atmo', desc: 'Coastal seagulls calling, antiphonal pairs, feeding chatter, and active harbor flock calls.', dur: 5.5, ranges: 'Seeds 1–20: Single Coastal Mewing Call • 21–50: Antiphonal Calling Pair • 51–75: Feeding Group Frenzy Chatter • 76–99: Harbor Pier Active Flock' },
+          { cmd: ':brushes', alias: ':br', title: 'Jazz Snare Brushes', cat: 'acoustic', desc: 'Coated drumhead wire brush stirs, swing swishes, crisp wire taps, and sustained sizzle drags.', dur: 4.5, ranges: 'Seeds 1–33: Circular Coated Drumhead Wire Stir • 34–66: Crisp Wire Tap & Light Accent • 67–99: Sustained Sizzle Drag & Swish' },
+          { cmd: ':duck', alias: ':dk', title: 'Mallard Duck Quack', cat: 'acoustic', desc: 'Acoustic mallard duck quacks, decrescendo hail calls, feeding pond gabble, and comic squeaks.', dur: 4.0, ranges: 'Seeds 1–25: Single/Pair Mallard Quacks • 26–50: Decrescendo Hail Call • 51–75: Feeding Pond Gabble • 76–99: High Comic Squeak' },
+          { cmd: ':kickdrum', alias: ':kd', title: 'Drummer Bass Drum', cat: 'acoustic', desc: 'Acoustic and electronic bass drum instruments: punchy rock, feathered jazz, 808 sub, muffled 70s, and Bonham 26.', dur: 4.0, ranges: 'Seeds 1–20: Rock Punchy Kick (52 Hz) • 21–40: Feathered Jazz Kick (65 Hz) • 41–60: Deep 808 Sub Kick (42 Hz) • 61–80: Muffled 70s Dry Thud (58 Hz) • 81–99: Booming Bonham 26\" Acoustic (48 Hz)' },
+          { cmd: ':flanger_sweep', alias: ':fl', title: 'Jet Flanger Sweep', cat: 'synth', desc: 'Resonant comb-filtered sub-bass drone with sweeping jet-plane whooshes, stereo LFO, and regenerative feedback.', dur: 6.0, ranges: 'Seeds 1–33: Deep Sub-Bass Jet Whoosh Sweep • 34–66: Stereo Cross-Flanged Comb Waves • 67–99: Extreme Feedback High-Q Flange Whistle' },
+          { cmd: ':chiptune_arcade', alias: ':chi', title: '8-Bit Chiptune Arcade', cat: 'synth', desc: 'Bitcrushed 4-bit to 8-bit quantized square-wave arpeggios, NES adventure runs, boss riffs, and coin/laser SFX.', dur: 4.5, ranges: 'Seeds 1–33: NES Fast Square-Wave Arpeggios • 34–66: 8-Bit Dungeon Boss Battle Riff • 67–99: Classic Arcade Laser & Coin Sounds' },
+          { cmd: ':dalek_ringmod', alias: ':dlk', title: 'Dalek Ring Modulator', cat: 'synth', desc: '4-quadrant carrier audio multiplication producing iconic 30Hz Dalek speech formants and inharmonic metallic bells.', dur: 5.0, ranges: 'Seeds 1–33: Iconic 30Hz Dalek Speech Resonator • 34–66: High-Frequency Inharmonic Bell Sidebands • 67–99: Sweeping Heterodyne Carrier Wobble' },
+          { cmd: ':funky_clav_wah', alias: ':clv', title: 'Funky Clavinet Wah', cat: 'vintage', desc: 'Syncopated funk clavinet and muted chops through dynamic envelope-follower wah filter with biting resonant quack.', dur: 4.0, ranges: 'Seeds 1–33: Stevie Wonder Syncopated 16th Funk Chops • 34–66: Resonant Envelope-Follower Wah Quacks • 67–99: Deep Staccato Muted Slap Clavinet' },
+          { cmd: ':modular_drone', alias: ':mod', title: 'Buchla Modular Drone', cat: 'synth', desc: 'West Coast complex FM bongo plucks, lowpass gate vactrol decay, and generative stochastic Krell textures.', dur: 5.5, ranges: 'Seeds 1–33: Buchla Lowpass Gate Vactrol Bongo Plucks • 34–66: Generative Krell Patch Complex Timbre • 67–99: Dual Complex FM Metallic Drone' },
+          { cmd: ':tibetan_singing_bowl', alias: ':tsb', title: 'Tibetan Singing Bowl', cat: 'acoustic', desc: 'Acoustic hammered bronze singing bowl with non-harmonic overtones, contemplative rim friction, and binaural shimmer.', dur: 7.0, ranges: 'Seeds 1–33: Contemplative Rim Friction Shimmer • 34–66: Padded Mallet Strike & Non-Harmonic Bloom • 67–99: Deep Binaural Beating Bowl Pair' },
+          { cmd: ':gamelan_pelog', alias: ':gam', title: 'Indonesian Gamelan Ensemble', cat: 'acoustic', desc: 'Balinese and Javanese bronze metallophones (gender, bonang, gong ageng) with fast kotekan interlocking and ombak beating.', dur: 6.0, ranges: 'Seeds 1–33: Balinese Kotekan Fast Interlocking Metallophones • 34–66: Deep Gong Ageng Resonant Sub-Bass Strike • 67–99: Javanese Pelog Scale Sinuous Bronze Bells' },
+          { cmd: ':whistle', alias: ':whs', title: 'Human Melodic Whistle', cat: 'acoustic', desc: 'Procedural human whistling with natural turbulent air noise, vibrato pitch drift, and breath dynamics.', dur: 4.5, ranges: 'Seeds 1–33: Cheerful Folk Melodic Whistle • 34–66: Expressive Vibrato Air Turbulence • 67–99: Lonely High Pitch Wind Whistle' },
+          { cmd: ':crying', alias: ':cr', title: 'Human Weeping & Crying', cat: 'acoustic', desc: 'Procedural human weeping vocalizations with tremulous pitch sobs, sorrow formants, and spasmodic breaths.', dur: 5.0, ranges: 'Seeds 1–33: Gentle Tremulous Sobbing & Tearful Formants • 34–66: Spasmodic Sorrow Breaths & Descending Pitch • 67–99: Deep Mournful Grieving Lament' },
+          { cmd: ':gristleizer', alias: ':gz', title: 'TG Gristleizer Modulation', cat: 'industrial', desc: 'Throbbing Gristle analog modulation effect with sawtooth/tri LFO, VCF sweeping, and biting VCA tremolo.', dur: 5.0, ranges: 'Seeds 1–33: Ramp-Down Sawtooth Industrial VCA Tremolo • 34–66: Resonant VCF Sweeping Filter Growl • 67–99: Fast Audio-Rate Chopper Flutter' },
+          { cmd: ':very_friendly', alias: ':vf', title: 'TG Very Friendly Chug', cat: 'industrial', desc: 'Relentless mechanical industrial chug rhythm with distorted analog pulse and sinister cyclical drive.', dur: 4.5, ranges: 'Seeds 1–16: Classic 16-Step Ostinato • 17–32: Syncopated Acid Carter Bass • 33–48: Resonant Filter Swept High Q • 49–64: Pounding Distorted Monolith • 65–80: Clock Tick Minimalist • 81–99: Industrial Factory Clatter' },
+          { cmd: ':cabaret_voltaire', alias: ':cv', title: 'Cabaret Voltaire Early Sheffield', cat: 'industrial', desc: 'Early Cabaret Voltaire (1976-1982): Nag Nag Nag fuzz-bass & EMS Synthi shrieks, No Escape motorik shortwave squelches, Sluggin Fer Jesus dub-funk cutup loops, Western Works tape splice loops, Red Mecca treated clarinet, and 2x45 post-punk clatter.', dur: 5.5, ranges: 'Seeds 1–17: Nag Nag Nag (Fuzz Bass + EMS Synthi Shriek + Vocal Stabs) • 18–34: No Escape (Motorik + Fuzz Organ + Shortwave Ring-Mod) • 35–51: Sluggin Fer Jesus (Dub-Funk Bass + Preacher Cutup Loops) • 52–68: Western Works Tape Loops • 69–84: Red Mecca / Landslide (Wasp Bass + Treated Clarinet) • 85–100: 2x45 Industrial Funk Clatter' },
+          { cmd: ':neubauten', alias: ':en', title: 'Einstürzende Neubauten', cat: 'industrial', desc: 'Scrap-metal percussion, amplified steel springs, jackhammer drills, circular saws, and Blixa Bargeld vocal shrieks (1981–1985).', dur: 5.5, ranges: 'Seeds 1–20: Kollaps Scrap-Metal Polyrhythm • 21–40: Sehnsucht Amplified Spring Tank & Bass • 41–60: Halber Mensch Choral Industrial Clatter • 61–80: Patienten O.T. Power Drill & Sheet Metal • 81–100: Yü-Gung Relentless Anvil & Bass Pulse' },
+          { cmd: ':coil', alias: ':cl', title: 'Coil Esoteric Industrial', cat: 'industrial', desc: 'Early Coil (Scatology / Horse Rotorvator, 1984–1986): sinister Fairlight/PPG bell chimes, ritual timpani, backwards brass swells, and churning bass.', dur: 6.0, ranges: 'Seeds 1–25: Horse Rotorvator Ritual Timpani & Backwards Brass • 26–50: Ostia PPG Crystalline Bells & Choir • 51–75: Anal Staircase Churning Industrial Bass • 76–100: Scatology Alchemy Chimes & Tape Loops' },
+          { cmd: ':tdream', alias: ':tdr', title: 'Tangerine Dream Phaedra', cat: 'synth', desc: 'Berlin School 1974–1975: ratcheting Moog 960 analog step-sequencer patterns, sweeping phaser Mellotron flutes/strings, and cosmic wind.', dur: 6.0, ranges: 'Seeds 1–25: Phaedra Moog 960 Sequencer & Filter Drift • 26–50: Rubycon Triplet Ratcheting & Mellotron Choir • 51–75: Ricochet Polyrhythmic Dual Sequencers • 76–100: Stratosfear Phaser Strings & Cosmic Arpeggios' },
+          { cmd: ':ondesmartenot', alias: ':om', title: 'Ondes Martenot (1928)', cat: 'vintage', desc: 'Maurice Martenot / Olivier Messiaen ribbon-ring (bague) expressive continuous glissando with sympathetic 12-string Palme and Métallique gong resonators.', dur: 6.0, ranges: 'Seeds 1–25: Turangalîla Soaring Ribbon Glissando • 26–50: Diffuseur Palme Sympathetic 12-String Shimmer • 51–75: Diffuseur Métallique Inharmonic Gong Halo • 76–100: Touche d\'Intensité Expressive Quartet' },
+          { cmd: ':waterphone', alias: ':wp', title: 'Richard Waters Waterphone', cat: 'atmo', desc: 'Bowed and struck bronze rods over a water-filled stainless steel resonator bowl with sloshing water pitch-bends and eerie sci-fi/horror harmonics.', dur: 6.0, ranges: 'Seeds 1–25: Bowed High Bronze Rod Screech & Water Bend • 26–50: Deep Cavernous Bowl Slosh & Sub-Harmonic Wail • 51–75: Mallet Friction Scrape & Microtonal Cluster • 76–100: Poltergeist / Matrix Eerie Sustaining Halo' },
+          { cmd: ':lee_perry', alias: ':lp', title: 'Lee Scratch Perry Black Ark Dub', cat: 'vintage', desc: '1970s Kingston Black Ark & King Tubby dub: heavy sub-bass drop-ins, spring-reverb tank thunderclaps, stepped highpass filter sweeps, and Space Echo skank.', dur: 5.5, ranges: 'Seeds 1–25: Super Ape Sub-Bass & Space Echo Skank • 26–50: King Tubby Highpass Stepped Filter & Rimshot • 51–75: Kicked Spring Reverb Tank Thunderclap Dub • 76–100: Roast Fish & Cornbread Phaser Tape Swirl' },
+          { cmd: ':silver_apples', alias: ':sa', title: 'Silver Apples (1968)', cat: 'vintage', desc: 'Simeon\'s bank of 9 telegraph audio oscillators sweeping wild sci-fi leads and pulsing bass chords over Danny Taylor\'s hypnotic tribal snare/tom rhythms.', dur: 5.0, ranges: 'Seeds 1–25: Oscillations Telegraph Sweep & Tribal Pulse • 26–50: Program Shortwave & Dual-Oscillator Hook • 51–75: Whirly-Bird Pulsing Bass & Tom Mantra • 76–100: Contact 9-Oscillator Harmonic Swarm' },
+          { cmd: ':shortwave', alias: ':sw', title: 'Shortwave Numbers Station', cat: 'atmo', desc: 'Cold War shortwave numbers stations (The Conet Project): Lincolnshire Poacher / Swedish Rhapsody chimes, SSB heterodyne carrier whistle, and cipher voice.', dur: 6.0, ranges: 'Seeds 1–25: Lincolnshire Poacher 4-Bar Chime & English Cipher • 26–50: Swedish Rhapsody Music Box & German YL Voice • 51–75: Russian Buzzer (UVB-76) Foghorn & Morse • 76–100: Deep Ionospheric Fading & Heterodyne Sweep' },
+          { cmd: ':drwho', alias: ':dw', title: 'BBC Radiophonic Delia (1963)', cat: 'vintage', desc: 'Delia Derbyshire BBC Radiophonic Workshop: hand-spliced tape-loop bass gallop, Jason test-generator wobbulator sine glissando, and TARDIS wheezing groan.', dur: 5.5, ranges: 'Seeds 1–25: Classic 1963 Spliced Bass Gallop & Wobbulator Melody • 26–50: TARDIS Dematerialization Piano-String Scrape • 51–75: Blue Veils & Golden Sands Lamp-Shade Bell Loop • 76–100: White Noise Wind Bubble & Ring-Mod Sci-Fi' },
+          { cmd: ':tee', alias: ':kw', title: 'Kraftwerk Trans-Europe Express', cat: 'synth', desc: '1977 Kling Klang studio: metallic rail-clatter rhythm, Synthanorma 16-step analog bass sequence, Vako Orchestron choir chord, and Doppler train whistle.', dur: 5.5, ranges: 'Seeds 1–25: Trans-Europe Express Rail Rhythm & Orchestron Choir • 26–50: Metal on Metal Clangorous Industrial Rail • 51–75: Europe Endless Soaring Romantic Synth Lead • 76–100: Showroom Dummies Crisp Electronic Sequencer' },
+          { cmd: ':halleluwah', alias: ':can', title: 'Can Halleluwah / Tago Mago', cat: 'vintage', desc: '1971 Krautrock: Jaki Liebezeit hypnotic polyrhythmic funk-mantra drumming, Holger Czukay tape-splice bass, and Irmin Schmidt ring-modulated Farfisa stabs.', dur: 5.5, ranges: 'Seeds 1–25: Halleluwah 16th-Note Funk-Mantra Drum & Bass • 26–50: Vitamin C Driving Groove & Organ Stabs • 51–75: Aumgn Ring-Modulated Farfisa & Tape Cutup • 76–100: Future Days Shimmering Phased Kraut Groove' },
+          { cmd: ':autobahn', alias: ':ab', title: 'Kraftwerk Autobahn (1974)', cat: 'synth', desc: '1974 Kosmische highway journey: Minimoog resonant octave-chug bass, Doppler car engine pass-bys, electronic snare pads, and soaring flute/synth melody.', dur: 5.5, ranges: 'Seeds 1–25: Classic Minimoog Octave-Chug & Car Horn Intro • 26–50: Sunroof Flute & Violin Synth Highway Melody • 51–75: Fast-Lane Motorik Drive & Doppler Pass-Bys • 76–100: Night-Time Kometenmelodie Analog Arpeggio' },
+          { cmd: ':neu', alias: ':motorik', title: 'Neu! (1972–1975) Motorik & Kosmische', cat: 'guitar', desc: '1970s Krautrock icons Neu! (Klaus Dinger, Michael Rother & Conny Plank): Hallogallo 4/4 Apache motorik beat & phased octave guitar, Negativland industrial drill, Isi / Seeland warm Kosmische glide, and Hero proto-punk surge.', dur: 5.5, ranges: 'Seeds 1–25: Hallogallo (1972) Classic E-Major Motorik & Phased Guitar • 26–50: Negativland / Für Immer (1972–73) Industrial Drill & Bowed Metal • 51–75: Isi / Seeland (1975) Harmonium Pads & Singing Clean Glide • 76–100: Hero (1975) Overdriven Proto-Punk Double-Snare Motorik' },
+          { cmd: ':albini', alias: ':steve_albini', title: 'Steve Albini Guitar Sound', cat: 'guitar', desc: 'Steve Albini\'s iconic aluminum-neck guitar sound: Kerosene tritone drones, Passing Complexion razor-sharp scrapes, Bad Penny industrial riffs, and Shellac dynamic math-rock tension (1984–2007).', dur: 5.5, ranges: 'Seeds 1–25: Big Black Kerosene (Clangorous Drone & Tritone Riff) • 26–50: Big Black Passing Complexion (Razor Scrapes & Jagged Stabs) • 51–75: Big Black Bad Penny (Menacing Industrial Power Riff) • 76–100: Shellac Prayer to God (Dynamic TB1000S Math-Rock Clang)' },
+          { cmd: ':kerosene', alias: ':ker', title: 'Big Black Kerosene Guitar', cat: 'guitar', desc: 'Steve Albini\'s 1986 Big Black \'Kerosene\' guitar sound: Travis Bean aluminum-neck drone, metal pick clang, searing minor-second/tritone riffs, and relentless Roland TR-606 drum machine.', dur: 5.5, ranges: 'Seeds 1–25: Kerosene Variations (Different Root Keys, Tritone Harmonics & TR-606 Intensities)' },
+          { cmd: ':passing', alias: ':pass', title: 'Big Black Passing Complexion Guitar', cat: 'guitar', desc: 'Steve Albini\'s 1986 Big Black \'Passing Complexion\' guitar sound: razor-sharp metal pick scrapes, buzzsaw Intersound IVP overdrive, jagged staccato stabs, and abrupt syncopated silences.', dur: 5.5, ranges: 'Seeds 26–50: Passing Complexion Variations (Aggressive Pick Scrapes, Minor 2nd Dyads & Frantic Rhythms)' },
+          { cmd: ':asmr', alias: ':as', title: 'ASMR Whispers & Triggers', cat: 'ambient', desc: 'Binaural whispering, gentle tapping, crinkling textures, and brushing micro-sounds.', dur: 6.0, ranges: 'Seeds 1–33: Soft Binaural Whispering & Breath • 34–66: Gentle Wood & Glass Surface Tapping • 67–99: Crinkling Foil & Soft Bristle Brushing' },
+          { cmd: ':chrome', alias: ':chr', title: 'Chrome Space-Punk & Fuzz', cat: 'guitar', desc: 'Helios Creed acid-fuzz feedback guitar, Damon Edge machine loops, alien siren sweeps, and space-punk sci-fi sound collages (Half Machine Lip Moves / Alien Soundtracks, 1977–1979).', dur: 5.5, ranges: 'Seeds 1–25: Half Machine Lip Moves (Acid Fuzz Riff & Alien Sirens) • 26–50: March of the Chrome Police (Industrial Beat & Ring-Mod Voice) • 51–75: Alien Soundtracks (Blistering Helios Fuzz & Fast Pulse) • 76–100: Slip It to the Android (Space Fuzz Tape Loops & Dystopian Collage)' },
+          { cmd: ':siren', alias: ':sir', title: 'Emergency Sirens & Alarms', cat: 'noise', desc: 'Emergency sirens and warning alarms: European hi-lo two-tone horns (fire engine/ambulance), screaming American wailing sirens, electronic fire alarm claxons/strobes, and mechanical air raid civil defense sirens.', dur: 5.5, ranges: 'Seeds 1–25: Fire Engine (European Two-Tone / US Q2B Mechanical Siren & Diesel Rumble) • 26–50: Fire Alarm (Code-3 Evacuation Claxon & School Bell) • 51–75: Ambulance (Fast Electronic Yelp / Wail Siren & Doppler Flyby) • 76–100: Air Raid Siren (Cold War Civil Defense Spin-Up Groan & Peak Wail)' },
+          { cmd: ':helicopter', alias: ':heli', title: 'Helicopter Rotor & Turbine', cat: 'atmo', desc: 'Concussive helicopter blade rotor chop (8–18 Hz BPF), jet turboshaft compressor whine, tail rotor flutter, Doppler flyby, and atmospheric rotor wash.', dur: 5.5, ranges: 'Seeds 1–25: Huey UH-1 Slick (Heavy 2-Blade Rotor Thump & Air Wash) • 26–50: Low-Altitude Flyby & Doppler Shift (Approach & Retreat) • 51–75: Modern Tactical Chopper (Fast 4-Blade / 5-Blade Rotor Chop) • 76–100: Distant Patrol & Cyclic Hover (Cyclic Pitch Flutter & Resonant Gusts)' },
+          { cmd: ':washing_machine', alias: ':washer', title: 'Washing Machine & Dishwasher', cat: 'acoustic', desc: 'Domestic mechanical appliances: washing machine agitator sloshing cycles, drain pump hum, high-speed spin cycle centrifuge whine, and dishwasher rotating water jets and spray arms.', dur: 5.5, ranges: 'Seeds 1–25: Washing Machine Agitation (Bi-Directional Churn & Water Slosh) • 26–50: High-Speed Spin Cycle (Centrifugal Motor Whine & Drum Shudder) • 51–75: Dishwasher Spray Arms (Rotating Pressurized Water Jets on Ceramic) • 76–100: Rinse & Drain Cycles (Solenoid Water Valves & Pump Gurgles)' },
+          { cmd: ':pere_ubu', alias: ':ubu', title: 'Pere Ubu & Allen Ravenstine', cat: 'industrial', desc: 'Allen Ravenstine\'s iconic EML ElectroComp 101/200 analog synthesis for Pere Ubu (1975–1982): off-kilter post-punk groove (George Had a Hat), screaming train sirens (The Modern Dance), garage fuzz drive (Final Solution), claustrophobic dub (Dub Housing), and abstract concrete electronic chatter.', dur: 5.5, ranges: 'Seeds 1–20: George Had a Hat (Off-Kilter Groove & EML S&H Chirps) • 21–40: The Modern Dance (Industrial Screech & Oscillator Sync Sirens) • 41–60: Final Solution (Garage Fuzz Bass & Divebomb Whistle) • 61–80: Heart of Darkness / Dub Housing (Claustrophobic Sub-Bass & Wind Noise) • 81–100: Cleveland Avant-Garde / Musique Concrète (Stochastic S&H & Microtonal Chatter)' }
+        ];
+    
+    let activePromptFilter = 'all';
+    const channel = (typeof BroadcastChannel !== 'undefined') ? new BroadcastChannel('lutu_channel') : null;
+    if (typeof window !== 'undefined') {
+      try { window.name = 'lutu_prompts_window'; } catch (e) {}
+    }
+    const PROMPTS_TAB_ID = 'prompts_' + Math.random().toString(36).slice(2) + '_' + Date.now();
+    function writePromptsHeartbeat() {
+      try {
+        const raw = localStorage.getItem('lutu_tab_registry');
+        const reg = raw ? JSON.parse(raw) : {};
+        const now = Date.now();
+        for (const k of Object.keys(reg)) {
+          if (!reg[k] || (now - (reg[k].ts || 0) > 6000)) delete reg[k];
+        }
+        reg[PROMPTS_TAB_ID] = { tabId: PROMPTS_TAB_ID, role: 'prompts', audioActive: false, ts: now };
+        localStorage.setItem('lutu_tab_registry', JSON.stringify(reg));
+        if (channel) channel.postMessage({ type: 'TAB_HEARTBEAT', tabId: PROMPTS_TAB_ID, role: 'prompts', audioActive: false, ts: now });
+      } catch (e) {}
+    }
+    function unregisterPromptsHeartbeat() {
+      try {
+        const raw = localStorage.getItem('lutu_tab_registry');
+        if (raw) {
+          const reg = JSON.parse(raw);
+          delete reg[PROMPTS_TAB_ID];
+          localStorage.setItem('lutu_tab_registry', JSON.stringify(reg));
+        }
+        if (channel) channel.postMessage({ type: 'TAB_CLOSED', tabId: PROMPTS_TAB_ID, role: 'prompts' });
+      } catch (e) {}
+    }
+    writePromptsHeartbeat();
+    setInterval(writePromptsHeartbeat, 1000);
+    window.addEventListener('pagehide', unregisterPromptsHeartbeat);
+    window.addEventListener('unload', unregisterPromptsHeartbeat);
+    
+    let activeAuditionInfo = null;
+    
+    function updateStandaloneAuditionButtons() {
+      document.querySelectorAll('.btn-audition').forEach(b => {
+        const cmd = b.getAttribute('data-cmd');
+        const sVal = parseInt(b.getAttribute('data-seed') || '1', 10);
+        if (activeAuditionInfo && activeAuditionInfo.cmd === cmd && activeAuditionInfo.seed === sVal) {
+          b.textContent = '⏹ Stop';
+          b.classList.add('aud-playing');
+          b.style.background = 'rgba(239, 68, 68, 0.25)';
+          b.style.borderColor = '#ef4444';
+          b.style.color = '#ef4444';
+        } else {
+          b.textContent = '▶ Aud';
+          b.classList.remove('aud-playing');
+          b.style.background = '';
+          b.style.borderColor = '';
+          b.style.color = '';
+        }
+      });
+    }
+    
+    if (channel) {
+      channel.onmessage = function(e) {
+        if (!e || !e.data) return;
+        if (e.data.type === 'FAVES_UPDATED') {
+          updateFavoritesBadge();
+          renderPromptDirectory();
+        } else if (e.data.type === 'AUDITION_STARTED') {
+          activeAuditionInfo = { cmd: e.data.cmd, seed: e.data.seed };
+          updateStandaloneAuditionButtons();
+        } else if (e.data.type === 'AUDITION_STOPPED') {
+          activeAuditionInfo = null;
+          updateStandaloneAuditionButtons();
+        } else if (e.data.type === 'PROMPTS_SET_FILTER' && e.data.filter) {
+          setPromptFilter(e.data.filter);
+          try { window.focus(); } catch (err) {}
+        } else if (e.data.type === 'FOCUS_PROMPTS_WINDOW') {
+          try { window.focus(); } catch (err) {}
+        }
+      };
+    }
+    
+    function getFavoritesCookie() {
+      try {
+        const val = localStorage.getItem('lutu-favorites');
+        if (val) return JSON.parse(val);
+      } catch (e) {}
+      const name = 'lutu_favorites=';
+      const decoded = decodeURIComponent(document.cookie || '');
+      const ca = decoded.split(';');
+      for (let i = 0; i < ca.length; i++) {
+        let c = ca[i].trim();
+        if (c.indexOf(name) === 0) {
+          try {
+            return JSON.parse(c.substring(name.length));
+          } catch (e) {
+            return [];
+          }
+        }
+      }
+      return [];
+    }
+    
+    function setFavoritesCookie(faves) {
+      try {
+        localStorage.setItem('lutu-favorites', JSON.stringify(faves));
+      } catch (e) {}
+      const jsonStr = JSON.stringify(faves);
+      const d = new Date();
+      d.setTime(d.getTime() + (365 * 24 * 60 * 60 * 1000));
+      document.cookie = 'lutu_favorites=' + encodeURIComponent(jsonStr) + ';expires=' + d.toUTCString() + ';path=/;SameSite=Lax';
+      if (channel) {
+        try { channel.postMessage({ type: 'FAVES_UPDATED' }); } catch (e) {}
+      }
+    }
+    
+    function findPromptEntry(str) {
+      if (!str) return null;
+      const lower = str.toLowerCase().trim();
+      const colonLower = lower.startsWith(':') ? lower : (':' + lower);
+      if (typeof allPromptDirectoryData !== 'undefined' && Array.isArray(allPromptDirectoryData)) {
+        const found = allPromptDirectoryData.find(d => {
+          const dCmd = d.cmd.toLowerCase();
+          const dAlias = d.alias ? d.alias.toLowerCase() : '';
+          return dCmd === colonLower || dAlias === colonLower || dCmd === lower || dAlias === lower;
+        });
+        if (found) return found;
+      }
+      return null;
+    }
+    
+    function parseFaveItem(itemStr) {
+      if (!itemStr) return { cmd: '', seed: null, isExpr: false, raw: '' };
+      const raw = itemStr.trim();
+      const lower = raw.toLowerCase();
+    
+      // Case 1: Space-separated prompt and seed (e.g. ':albini 28', 'albini 28', ':heroes 15')
+      const spaceParts = lower.split(/\s+/);
+      if (spaceParts.length === 2 && /^[0-9]+$/.test(spaceParts[1])) {
+        const pEntry = findPromptEntry(spaceParts[0]);
+        if (pEntry) {
+          const pCmd = pEntry.type || pEntry.cmd || (spaceParts[0].startsWith(':') ? spaceParts[0] : ':' + spaceParts[0]);
+          const s = parseInt(spaceParts[1], 10);
+          return {
+            cmd: pCmd.toLowerCase(),
+            seed: (s >= 1 && s <= 100) ? s : 1,
+            isExpr: false,
+            raw: raw
+          };
+        }
+      }
+    
+      // Case 2: Concatenated prompt and seed (e.g. 'albini28', ':albini28', 'heroes42', ':passing35')
+      const colonLower = lower.startsWith(':') ? lower : (':' + lower);
+      const digitMatch = colonLower.match(/^(:[a-z_]+?)([1-9][0-9]?|100)$/);
+      if (digitMatch) {
+        const pEntry = findPromptEntry(digitMatch[1]);
+        if (pEntry) {
+          const pCmd = pEntry.type || pEntry.cmd || digitMatch[1];
+          const s = parseInt(digitMatch[2], 10);
+          return {
+            cmd: pCmd.toLowerCase(),
+            seed: s,
+            isExpr: false,
+            raw: raw
+          };
+        }
+      }
+    
+      // Case 3: Plain prompt without seed (e.g. 'albini', ':albini', 'heroes', ':heroes')
+      const pEntry = findPromptEntry(colonLower);
+      if (pEntry) {
+        const pCmd = pEntry.type || pEntry.cmd || colonLower;
+        return {
+          cmd: pCmd.toLowerCase(),
+          seed: 1,
+          isExpr: false,
+          raw: raw
+        };
+      }
+    
+      // Case 4: Lutu language expression (preserves exact casing, e.g. 'manbAhy', 'lutu', 'datasapoju')
+      return {
+        cmd: raw,
+        seed: null,
+        isExpr: true,
+        raw: raw
+      };
+    }
+    
+    function isFavorite(expr, optSeed = null) {
+      if (!expr) return false;
+      const parsedTarget = parseFaveItem(expr);
+      const faves = getFavoritesCookie();
+      return faves.some(f => {
+        const p = parseFaveItem(f);
+        if (p.isExpr && parsedTarget.isExpr) {
+          return p.cmd === parsedTarget.cmd;
+        }
+        if (!p.isExpr && !parsedTarget.isExpr) {
+          if (p.cmd !== parsedTarget.cmd) return false;
+          const targetSeed = (optSeed !== null && optSeed !== undefined && String(optSeed).trim() !== '')
+            ? parseInt(optSeed, 10)
+            : (parsedTarget.seed || 1);
+          const pSeed = p.seed || 1;
+          return pSeed === targetSeed;
+        }
+        return false;
+      });
+    }
+    
+    function splitFaveItems(raw) {
+      if (!raw || !raw.trim()) return [];
+      const trimmed = raw.trim();
+      const stripPrefix = s => s.trim().replace(/^:?(addfave|addfav|delfave|delfav)\s+/i, '').trim();
+      if (trimmed.includes(',')) {
+        return trimmed.split(',').map(stripPrefix).filter(Boolean);
+      }
+      const words = trimmed.split(/\s+/).filter(Boolean);
+      const items = [];
+      for (let i = 0; i < words.length; i++) {
+        const w = stripPrefix(words[i]);
+        if (!w) continue;
+        const next = words[i + 1];
+        if (next && /^[0-9]+$/.test(next)) {
+          const num = parseInt(next, 10);
+          if (num >= 1 && num <= 100 && findPromptEntry(w)) {
+            items.push(`${w} ${num}`);
+            i++;
+            continue;
+          }
+        }
+        items.push(w);
+      }
+      return items;
+    }
+    
+    function addFavorite(expr, optSeed = null) {
+      if (!expr) return;
+      let clean = expr.trim();
+      const parsed = parseFaveItem(clean);
+      let storeKey;
+      if (parsed.isExpr) {
+        storeKey = parsed.cmd;
+      } else {
+        const s = (optSeed !== null && optSeed !== undefined && String(optSeed).trim() !== '')
+          ? parseInt(optSeed, 10)
+          : (parsed.seed || 1);
+        storeKey = (s > 1) ? `${parsed.cmd} ${s}` : parsed.cmd;
+      }
+      const faves = getFavoritesCookie();
+      const exists = faves.some(f => {
+        const p = parseFaveItem(f);
+        if (p.isExpr && parsed.isExpr) return p.cmd === parsed.cmd;
+        if (!p.isExpr && !parsed.isExpr) {
+          const s1 = p.seed || 1;
+          const s2 = parsed.seed || (optSeed ? parseInt(optSeed, 10) : 1);
+          return p.cmd === parsed.cmd && s1 === s2;
+        }
+        return false;
+      });
+      if (!exists) {
+        faves.push(storeKey);
+        setFavoritesCookie(faves);
+        showToast(`⭐ Added ${storeKey} to favorites!`);
+      }
+      updateFavoritesBadge();
+      renderPromptDirectory();
+    }
+    
+    function removeFavorite(expr, optSeed = null) {
+      if (!expr) return;
+      const parsed = parseFaveItem(expr);
+      const faves = getFavoritesCookie();
+      let targetDesc = parsed.cmd;
+      const filtered = faves.filter(f => {
+        const p = parseFaveItem(f);
+        if (p.isExpr && parsed.isExpr) return p.cmd !== parsed.cmd;
+        if (!p.isExpr && !parsed.isExpr) {
+          if (p.cmd !== parsed.cmd) return true;
+          const targetSeed = (optSeed !== null && optSeed !== undefined && String(optSeed).trim() !== '')
+            ? parseInt(optSeed, 10)
+            : (parsed.seed || 1);
+          const pSeed = p.seed || 1;
+          if (pSeed === targetSeed) targetDesc = (pSeed > 1 ? `${p.cmd} ${pSeed}` : p.cmd);
+          return pSeed !== targetSeed;
+        }
+        return true;
+      });
+      setFavoritesCookie(filtered);
+      showToast(`Removed ${targetDesc} from favorites`);
+      updateFavoritesBadge();
+      renderPromptDirectory();
+    }
+    
+    function toggleFavorite(cmd, seed = 1) {
+      const s = (seed !== null && seed !== undefined && String(seed).trim() !== '') ? parseInt(seed, 10) : null;
+      if (isFavorite(cmd, s)) {
+        removeFavorite(cmd, s);
+      } else {
+        addFavorite(cmd, s);
+      }
+    }
+    
+    function updateFavoritesBadge() {
+      const b = document.getElementById('faveCountBadge');
+      if (b) {
+        const count = getFavoritesCookie().length;
+        b.textContent = `${count} Favorite${count === 1 ? '' : 's'} Saved`;
+      }
+    }
+    
+    function setPromptFilter(filterKey) {
+      activePromptFilter = filterKey || 'all';
+      document.querySelectorAll('.prompt-filter-btn').forEach(b => b.classList.remove('active'));
+      const activeBtn = document.getElementById('pf' + filterKey.charAt(0).toUpperCase() + filterKey.slice(1));
+      if (activeBtn) activeBtn.classList.add('active');
+      renderPromptDirectory();
+    }
+    
+    function filterPromptDirectory() {
+      renderPromptDirectory();
+    }
+    
+    function showPromptCardTooltip(e, card) {
+      const tt = document.getElementById('promptTooltip');
+      if (!tt || !card) return;
+      const rawCmd = card.getAttribute('data-cmd') || '';
+      const rawAlias = card.getAttribute('data-alias') || '';
+      const cmd = rawCmd.replace(/^:/, '');
+      const alias = rawAlias ? ` (${rawAlias.replace(/^:/, '')})` : '';
+      const cat = card.getAttribute('data-cat') || '';
+      const catColor = card.getAttribute('data-catcolor') || '#38bdf8';
+      const title = card.getAttribute('data-title') || '';
+      const desc = card.getAttribute('data-desc') || '';
+      const ranges = card.getAttribute('data-ranges') || '';
+      let html = '<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; padding-bottom: 5px; border-bottom: 1px solid rgba(255,255,255,0.12);">' +
+                 '<span style="font-family: monospace; font-weight: 700; font-size: 13px; color: #38bdf8;">' + cmd + alias + '</span>' +
+                 '<span style="font-size: 9.5px; font-weight: 700; text-transform: uppercase; padding: 2px 6px; border-radius: 3px; border: 1px solid ' + catColor + '; color: ' + catColor + '; background: rgba(255,255,255,0.06);">' + cat + '</span>' +
+                 '</div>' +
+                 '<div style="font-weight: 700; color: #00ff66; font-size: 12.5px; margin-bottom: 5px;">' + title + '</div>' +
+                 '<div style="color: #cbd5e1; font-size: 11.5px; line-height: 1.45; margin-bottom: ' + (ranges ? '7px' : '0') + ';">' + desc + '</div>';
+      if (ranges) {
+        html += '<div style="background: rgba(0,0,0,0.5); border-left: 3px solid #fbbf24; border-radius: 0 4px 4px 0; padding: 6px 9px; font-size: 12px; color: #fef08a; line-height: 1.45;">🎯 <strong style="color: #fbbf24; font-size: 12.5px;">Ranges:</strong> ' + ranges + '</div>';
+      }
+      tt.innerHTML = html;
+      tt.style.display = 'block';
+      const pad = 12;
+      const w = tt.offsetWidth || 280;
+      const h = tt.offsetHeight || 100;
+      let x = e.clientX + pad;
+      let y = e.clientY + pad;
+      if (x + w > window.innerWidth - 12) {
+        x = Math.max(10, e.clientX - w - pad);
+      }
+      if (y + h > window.innerHeight - 12) {
+        y = Math.max(10, e.clientY - h - pad);
+      }
+      tt.style.left = x + 'px';
+      tt.style.top = y + 'px';
+    }
+
+    function hidePromptCardTooltip() {
+      const tt = document.getElementById('promptTooltip');
+      if (tt) tt.style.display = 'none';
+    }
+    window.addEventListener('scroll', hidePromptCardTooltip, true);
+
+    function renderPromptDirectory() {
+      const container = document.getElementById('promptListContainer');
+      if (!container) return;
+      const searchInp = document.getElementById('promptSearchInput');
+      const query = (searchInp ? searchInp.value : '').toLowerCase().trim();
+      const faves = getFavoritesCookie();
+    
+      let itemsToDisplay = [];
+      if (activePromptFilter === 'favorites') {
+        faves.forEach(fStr => {
+          const p = parseFaveItem(fStr);
+          if (p.isExpr) {
+            itemsToDisplay.push({
+              cmd: p.cmd,
+              alias: 'Lutu Expression',
+              title: `🧮 ${p.cmd}`,
+              cat: 'expr',
+              desc: `User saved favorite Lutu expression: ${p.cmd}`,
+              dur: 4.0,
+              ranges: '',
+              defaultSeed: 1,
+              isExpr: true
+            });
+          } else {
+            const baseData = allPromptDirectoryData.find(d => d.cmd.toLowerCase() === p.cmd || (d.alias && d.alias.toLowerCase() === p.cmd));
+            if (baseData) {
+              itemsToDisplay.push({
+                cmd: baseData.cmd,
+                alias: baseData.alias,
+                title: p.seed ? `${baseData.title} (Seed ${p.seed})` : baseData.title,
+                cat: baseData.cat,
+                desc: baseData.desc,
+                dur: baseData.dur,
+                ranges: baseData.ranges,
+                defaultSeed: p.seed || 1,
+                isExpr: false
+              });
+            } else {
+              itemsToDisplay.push({
+                cmd: fStr,
+                alias: '',
+                title: `Favorite: ${fStr}`,
+                cat: 'expr',
+                desc: `User saved favorite: ${fStr}`,
+                dur: 4.0,
+                ranges: '',
+                defaultSeed: 1,
+                isExpr: true
+              });
+            }
+          }
+        });
+      } else {
+        itemsToDisplay = allPromptDirectoryData.map(d => ({ ...d, defaultSeed: 1, isExpr: false }));
+      }
+    
+      const filtered = itemsToDisplay.filter(item => {
+        const isFav = isFavorite(item.cmd, item.defaultSeed);
+        if (activePromptFilter !== 'all' && activePromptFilter !== 'favorites') {
+          if (item.cat !== activePromptFilter) return false;
+        }
+        if (query) {
+          const cleanQuery = query.replace(/^:/, '');
+          const cleanCmd = item.cmd.toLowerCase().replace(/^:/, '');
+          const cleanItemAlias = (item.alias || '').toLowerCase().replace(/^:/, '');
+          const matchCmd = cleanCmd.includes(cleanQuery) || cleanItemAlias.includes(cleanQuery) || item.cmd.toLowerCase().includes(query);
+          const matchTitle = item.title.toLowerCase().includes(cleanQuery);
+          const matchDesc = item.desc.toLowerCase().includes(cleanQuery);
+          const matchRanges = item.ranges && item.ranges.toLowerCase().includes(cleanQuery);
+          if (!matchCmd && !matchTitle && !matchDesc && !matchRanges) return false;
+        }
+        return true;
+      });
+    
+      if (filtered.length === 0) {
+        container.innerHTML = `<div style="text-align: center; color: var(--text-muted); font-style: italic; padding: 32px;">No matching prompts found. Try a different search or filter category.</div>`;
+        updateFavoritesBadge();
+        return;
+      }
+    
+      let html = '';
+      filtered.forEach((item, idx) => {
+        const itemSeed = item.defaultSeed || 1;
+        const isFav = isFavorite(item.cmd, itemSeed);
+        const catColor = (item.cat === 'ambient' ? '#a78bfa' : (item.cat === 'guitar' ? '#f59e0b' : (item.cat === 'synth' ? '#38bdf8' : (item.cat === 'atmo' ? '#34d399' : (item.cat === 'industrial' ? '#f43f5e' : (item.cat === 'expr' ? '#fbbf24' : '#00ff66'))))));
+        const displayCmd = item.cmd.replace(/^:/, '');
+        const cleanAlias = (item.alias || '').replace(/^:/, '');
+        const aliasStr = cleanAlias ? ` <span style="color: #a78bfa; font-weight: 600; font-size: 10px;">(${cleanAlias})</span>` : '';
+        const fullDesc = (item.desc || '') + (item.ranges ? '\n\n🎯 Ranges: ' + item.ranges : '');
+        const escTooltip = fullDesc.replace(/"/g, '&quot;');
+        const isAudPlaying = (activeAuditionInfo && activeAuditionInfo.cmd === item.cmd && activeAuditionInfo.seed === itemSeed);
+        const audBtnText = isAudPlaying ? '⏹ Stop' : '▶ Aud';
+        const audBtnClass = isAudPlaying ? 'action-btn btn-audition aud-playing' : 'action-btn btn-audition';
+        const audBtnStyle = isAudPlaying ? 'font-size: 9px; padding: 2px 4px; background: rgba(239,68,68,0.25); border-color: #ef4444; color: #ef4444;' : 'font-size: 9px; padding: 2px 4px;';
+        const audBtnTitle = isAudPlaying ? 'Stop audition playback' : 'Audition sound preview in Lutu Studio';
+        html += `
+          <div class="prompt-grid-card"
+               data-cmd="${item.cmd}"
+               data-alias="${item.alias || ''}"
+               data-cat="${item.cat}"
+               data-catcolor="${catColor}"
+               data-title="${item.title.replace(/"/g, '&quot;')}"
+               data-desc="${(item.desc || '').replace(/"/g, '&quot;')}"
+               data-ranges="${(item.ranges || '').replace(/"/g, '&quot;')}"
+               onmouseenter="showPromptCardTooltip(event, this)"
+               onmousemove="showPromptCardTooltip(event, this)"
+               onmouseleave="hidePromptCardTooltip()"
+               title="${escTooltip}"
+               style="display: flex; flex-direction: column; justify-content: space-between; background: rgba(17, 24, 39, 0.7); border: 1px solid ${isFav ? 'rgba(251,191,36,0.45)' : 'rgba(255,255,255,0.09)'}; border-radius: 6px; padding: 7px 9px; min-height: 84px; box-sizing: border-box; cursor: default; transition: border-color 0.15s;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 4px;">
+              <div style="display: flex; align-items: center; gap: 4px; overflow: hidden;">
+                <button type="button" id="faveBtn_${idx}" onclick="toggleFavorite('${item.cmd}', document.getElementById('pSeed_${idx}').value)" title="${isFav ? 'Remove from favorites' : 'Add to favorites'}" class="btn-fave" style="color: ${isFav ? '#fbbf24' : 'rgba(255,255,255,0.25)'}; padding: 0;">${isFav ? '⭐' : '☆'}</button>
+                <span style="font-family: monospace; font-size: 11px; font-weight: 700; color: #fff; white-space: nowrap;">${displayCmd}${aliasStr}</span>
+              </div>
+              <span style="font-size: 8.5px; font-weight: 700; text-transform: uppercase; padding: 1px 5px; border-radius: 3px; background: rgba(255,255,255,0.06); color: ${catColor}; border: 1px solid ${catColor}; flex-shrink: 0;">${item.cat}</span>
+            </div>
+            <div style="margin: 3px 0 2px 0; overflow: hidden;">
+              <div style="font-size: 10.5px; font-weight: 700; color: var(--accent-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${item.title}</div>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-top: 2px; padding-top: 3px; border-top: 1px solid rgba(255,255,255,0.06);">
+              <div style="display: flex; align-items: center; gap: 2px;" title="${item.isExpr ? 'Lutu Language Expression' : 'Variation seed (1-100)'}">
+                ${item.isExpr ? `
+                  <span style="font-size: 8.5px; font-weight: 700; color: #fbbf24;">Lutu Expr</span>
+                  <input type="hidden" id="pSeed_${idx}" value="1">
+                ` : `
+                  <span style="font-size: 8.5px; color: var(--text-muted);">Seed:</span>
+                  <input type="number" id="pSeed_${idx}" min="1" max="100" value="${itemSeed}" class="search-input" style="width: 34px; font-size: 9.5px; padding: 1px 2px; text-align: center; color: var(--accent-color);">
+                `}
+              </div>
+              <div style="display: flex; gap: 3px;">
+                <button type="button" id="btnAud_${idx}" data-cmd="${item.cmd}" data-seed="${itemSeed}" onclick="auditionPrompt('${item.cmd}', document.getElementById('pSeed_${idx}').value, 'btnAud_${idx}')" class="${audBtnClass}" style="${audBtnStyle}" title="${audBtnTitle}">${audBtnText}</button>
+                <button type="button" onclick="addPromptAsTrack('${item.cmd}', document.getElementById('pSeed_${idx}').value)" class="action-btn btn-add" style="font-size: 9px; padding: 2px 4px;" title="Add prompt as track in active DAW multi-track mix">➕ Add</button>
+                <button type="button" onclick="copyCommand('${item.cmd}', document.getElementById('pSeed_${idx}').value)" class="action-btn btn-copy" style="font-size: 9px; padding: 2px 4px;" title="Copy command to clipboard">📋</button>
+              </div>
+            </div>
+          </div>
+        `;
+      });
+      container.innerHTML = html;
+      updateFavoritesBadge();
+    }
+    
+    function updateAuditionVolume(val) {
+      const num = parseFloat(val);
+      const aVol = Math.max(0.0, Math.min(1.5, isNaN(num) ? 0.65 : num));
+      if (window.opener && !window.opener.closed && typeof window.opener.updateAuditionVolume === 'function') {
+        try { window.opener.updateAuditionVolume(aVol); } catch (e) {}
+      }
+      if (channel) {
+        channel.postMessage({ type: 'SET_AUDITION_VOL', val: aVol });
+      }
+      const s = document.getElementById('auditionVolSlider');
+      if (s && document.activeElement !== s) s.value = aVol;
+      const n = document.getElementById('auditionVolNum');
+      if (n && document.activeElement !== n) n.value = Math.round(aVol * 100);
+    }
+    
+    function auditionPrompt(cmd, seed = 1, btnId = null) {
+      const s = parseInt(seed, 10) || 1;
+      if (activeAuditionInfo && activeAuditionInfo.cmd === cmd && activeAuditionInfo.seed === s) {
+        let stopped = false;
+        if (window.opener && !window.opener.closed && typeof window.opener.stopActiveAudition === 'function') {
+          try {
+            window.opener.stopActiveAudition();
+            stopped = true;
+          } catch (e) {}
+        }
+        if (!stopped && channel) {
+          channel.postMessage({ type: 'STOP_AUDITION' });
+        }
+        activeAuditionInfo = null;
+        updateStandaloneAuditionButtons();
+        showToast(`⏹ Stopped auditioning ${cmd}`);
+        return;
+      }
+      let handled = false;
+      if (window.opener && !window.opener.closed && typeof window.opener.auditionPrompt === 'function') {
+        try {
+          window.opener.auditionPrompt(cmd, s, btnId);
+          handled = true;
+        } catch (e) {}
+      }
+      if (!handled && channel) {
+        channel.postMessage({ type: 'AUDITION', cmd: cmd, seed: s, btnId: btnId });
+        handled = true;
+      }
+      activeAuditionInfo = { cmd: cmd, seed: s };
+      updateStandaloneAuditionButtons();
+      showToast(`▶ Auditioning ${cmd} (seed ${s}) in Lutu Studio...`);
+    }
+    
+    function addPromptAsTrack(cmd, seed = 1) {
+      const p = parseFaveItem(cmd);
+      const s = parseInt(seed, 10) || 1;
+      let handled = false;
+      if (window.opener && !window.opener.closed && typeof window.opener.addPromptAsTrack === 'function') {
+        try {
+          window.opener.addPromptAsTrack(cmd, s);
+          handled = true;
+        } catch (e) {}
+      }
+      if (channel) {
+        channel.postMessage({ type: 'ADD_TRACK', cmd: cmd, seed: s, isExpr: p.isExpr });
+        handled = true;
+      }
+      const name = p.isExpr ? p.cmd : `${p.cmd} (seed ${s})`;
+      showToast(`➕ Added ${name} to Lutu Studio Tracks!`);
+    }
+    
+    function copyCommand(cmd, seed = 1) {
+      const p = parseFaveItem(cmd);
+      let expr;
+      if (p.isExpr) {
+        expr = p.cmd;
+      } else {
+        const s = parseInt(seed, 10) || 1;
+        expr = p.cmd + (s > 1 ? String(s) : '');
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(expr).then(() => {
+          showToast(`📋 Copied "${expr}" to clipboard!`);
+        }).catch(() => {
+          showToast(`📋 Command: ${expr}`);
+        });
+      } else {
+        showToast(`📋 Command: ${expr}`);
+      }
+    }
+    
+    let toastTimer = null;
+    function showToast(msg) {
+      const t = document.getElementById('toastNotification');
+      if (!t) return;
+      t.textContent = msg;
+      t.classList.add('show');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        t.classList.remove('show');
+      }, 2500);
+    }
+    
+    function openAVStudioWindow() {
+      const isFileProto = (window.location && window.location.protocol === 'file:');
+      const avUrl = isFileProto ? 'index.html?view=av' : '/?view=av';
+      const avFeatures = 'popup=yes,width=1360,height=860,left=60,top=40,resizable=yes,scrollbars=yes';
+      try {
+        if (window.opener && !window.opener.closed && window.opener._lutuAVWindowHandle && !window.opener._lutuAVWindowHandle.closed) {
+          const existing = window.opener._lutuAVWindowHandle;
+          try { window.open('', 'lutu_av_studio'); } catch (e) {}
+          try { existing.focus(); } catch (e) {}
+          if (channel) try { channel.postMessage({ type: 'FOCUS_AV_STUDIO' }); } catch (e) {}
+          showToast('🔊 Switched to A/V Studio window');
+          return existing;
+        }
+      } catch (e) {}
+
+      let w = null;
+      try {
+        if (window._lutuAVWindowHandle && !window._lutuAVWindowHandle.closed) {
+          w = window._lutuAVWindowHandle;
+          try { window.open('', 'lutu_av_studio'); } catch (e) {}
+          try { w.focus(); } catch (e) {}
+          if (channel) try { channel.postMessage({ type: 'FOCUS_AV_STUDIO' }); } catch (e) {}
+          showToast('🔊 Switched to A/V Studio window');
+          return w;
+        }
+      } catch (e) {}
+
+      try {
+        // Empty URL checks/reuses existing 'lutu_av_studio' standalone popup window without reloading
+        w = window.open('', 'lutu_av_studio', avFeatures);
+        if (w) {
+          window._lutuAVWindowHandle = w;
+          try {
+            if (window.opener && !window.opener.closed) window.opener._lutuAVWindowHandle = w;
+          } catch (e) {}
+          let needsNav = false;
+          try {
+            const href = (w.location && w.location.href) ? w.location.href : '';
+            if (!href || href === 'about:blank' || (!href.includes('view=av') && !w.location.pathname.endsWith('/av'))) {
+              needsNav = true;
+            }
+          } catch (e) {
+            needsNav = false;
+          }
+          if (needsNav) {
+            w.location.replace(avUrl);
+            showToast('🔊 Opening A/V Studio window...');
+          } else {
+            showToast('🔊 Switched to A/V Studio window');
+          }
+          try { w.focus(); } catch (e) {}
+          if (channel) try { channel.postMessage({ type: 'FOCUS_AV_STUDIO' }); } catch (e) {}
+          return w;
+        }
+      } catch (e) {}
+
+      w = window.open(avUrl, 'lutu_av_studio', avFeatures);
+      if (w) {
+        window._lutuAVWindowHandle = w;
+        try { w.focus(); } catch (e) {}
+        showToast('🔊 Opening A/V Studio window...');
+        return w;
+      }
+      if (channel) try { channel.postMessage({ type: 'FOCUS_AV_STUDIO' }); } catch (e) {}
+      showToast('⚠️ Allow popups to open the standalone A/V Studio window');
+      return null;
+    }
+    window.openAVStudioWindow = openAVStudioWindow;
+    window.openAVWindow = openAVStudioWindow;
+    
+    window.addEventListener('DOMContentLoaded', () => {
+      const params = new URLSearchParams(window.location.search);
+      const filter = params.get('filter') || 'all';
+      const q = params.get('q') || '';
+      if (q) {
+        const sInp = document.getElementById('promptSearchInput');
+        if (sInp) sInp.value = q;
+      }
+      setPromptFilter(filter);
+    });
+  </script>
+</body>
+</html>

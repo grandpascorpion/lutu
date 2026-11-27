@@ -1,18 +1,20 @@
 {-# LANGUAGE DeriveFunctor #-}
 {-# LANGUAGE LambdaCase #-}
 
-module LutuSimplify (simplify, simplifyEval, buildNumberFromDigits, greatestPowerLE, compareValues, isPositiveValue, computeSigma, sigmaEval, ubs, addHOLevel) where
+module LutuSimplify (simplify, simplifyEval, buildNumberFromDigits, greatestPowerLE, compareValues, isPositiveValue, computeSigma, sigmaEval, ubs, addHOLevel, valueMod, valueLowerBoundCap) where
 
 import LutuRevEng ( {- ZZZ Can't use any of these? shouldEvalExp, maxSafeExponent, getPerfectPowers, -} canonicalFactorization)
 import LutuStateCore ( Eval, getEvalUBPowerOf10, liftResult, getCachedCompare, saveCachedCompare, isCompareInStack, pushCompareStack, popCompareStack )
 
-import LutuDefines ( ArrayNotationType(..), CoeffPowerPair, HOTrio, RawPowerTerm, Result, Value(..)
-                   , getIntegerValue, hoLog, hoRoot, hoDiv, hoSub, hoAdd, hoMult, hoExp, hoTet, hoPent, i0, i1, i2, i3, i4, isExpOrHigher, showHO, defaultNumericBase
-                   , isHyperExpr, isXExpr, getHyperOp, getHyperList, isRealHyperOp, isInteger, isZero, {- ZZZ m nEvalPower, -} maxDigitBuildingPower) --, showDebugList)
+import LutuDefines ( ArrayNotationType(..), CoeffPowerPair, GeometricShape(..), HOTrio, RawPowerTerm, Result, Value(..)
+                   , RangeKind(..), RangeDef(..), rangeTerminalEnd, rangeToValues
+                   , getIntegerValue, hoMod, hoLog, hoRoot, hoDiv, hoSub, hoAdd, hoMult, hoExp, hoTet, hoPent, i0, i1, i2, i3, i4, isExpOrHigher, showHO, defaultNumericBase
+                   , isHyperExpr, isXExpr, isEllipsis, getHyperOp, getHyperList, isRealHyperOp, isInteger, isZero, {- ZZZ m nEvalPower, -} maxDigitBuildingPower) --, showDebugList)
 
-import Control.Monad (when)
+import Control.Monad (foldM, when)
 import Data.Foldable (foldlM)
 import Data.List (partition, foldl', sortBy)
+import Data.Maybe (isJust)
 import Data.Ord (comparing)
 import qualified Data.Map.Strict as M
 -- import Debug.Trace -- ZZZ
@@ -34,9 +36,16 @@ normalizeHO (VHO xs h) = VHO fxs h
 normalizeHO v          = v  
 
 flattenByHO :: Value -> [Value] -> [Value]
-flattenByHO ho xs = concatMap go xs
-                    where go (VHO ys h) | h == ho = flattenByHO ho ys
-                          go v                    = [v]
+flattenByHO ho xs
+  | ho == hoAdd || ho == hoMult = concatMap goAll xs
+  | otherwise                   = goRight xs
+  where
+    goAll (VHO ys h) | h == ho = flattenByHO ho ys
+    goAll v                    = [v]
+    goRight []                 = []
+    goRight [VHO ys h] | h == ho = flattenByHO ho ys
+    goRight [v]                = [v]
+    goRight (v:vs)             = v : goRight vs
 
 allEqual :: Eq a => [a] -> Bool
 allEqual [] = True
@@ -226,9 +235,9 @@ greatestPowerLE b x y z = go 0 b
 ---------------------------------------------------------------------------------------------------
 -- Canonical HyperOperation Factorization
 ---------------------------------------------------------------------------------------------------
-c0, c1 :: [(Value, Value)]
-c0 = [(i0, i1)]
-c1 = []
+cFact0, cFact1 :: [(Value, Value)]
+cFact0 = [(i0, i1)]
+cFact1 = []
 
 -- | Canonical HyperOperation Factorization for Lutu Values.
 --
@@ -238,26 +247,26 @@ canonicalHOFactorization :: Int -> Value -> Result [(Value, Value)]
 canonicalHOFactorization ub val = case val of
   VInt n
     | n < 0     -> Left "Only non-negative integral values supported"
-    | n == 0    -> Right c0
-    | n == 1    -> Right c1
+    | n == 0    -> Right cFact0
+    | n == 1    -> Right cFact1
     | otherwise -> Right $ cleanAndSort [ (VInt p, VInt (fromIntegral e)) | (p, e) <- canonicalFactorization n ]
 
   VArNo xs arrType -> case () of
     _ | hasConsecutiveZeros xs -> Left "Two consecutive zeros in an array notation expression are undefined."
-      | null xs -> Right c1
+      | null xs -> Right cFact1
       | length xs >= 2, xs !! 1 == i1 ->
           canonicalHOFactorization ub (head xs)
       | not (null xs), last xs == i1 ->
           let xs' = reverse $ dropWhile (== i1) (reverse xs)
           in case xs' of
-               []   -> Right c1
+               []   -> Right cFact1
                [a]  -> canonicalHOFactorization ub a
                _    -> canonicalHOFactorization ub (VArNo xs' arrType)
       | length xs == 1 -> canonicalHOFactorization ub (head xs)
-      | isZero (head xs) -> Right c0
-      | isZero (last xs) -> Right c1
+      | isZero (head xs) -> Right cFact0
+      | isZero (last xs) -> Right cFact1
       | not (any isSeparatorVal xs), head xs == i1 ->
-          Right c1
+          Right cFact1
       | xs == [i2, i2] -> canonicalHOFactorization ub (VInt 4)
       | Just n <- evalSmallBirdArray ub xs ->
           canonicalHOFactorization ub (VInt n)
@@ -277,20 +286,20 @@ canonicalHOFactorization ub val = case val of
             _ | hasConsecutiveZeros xs ->
                   Left "0 & 0 is undefined in legion expressions (two consecutive zeros are undefined)."
               | isZero (last xs) ->
-                  Right c0
+                  Right cFact0
               | isZero (head xs) ->
                   let afterV = drop 2 xs
                   in case afterV of
-                       []  -> Right c1
+                       []  -> Right cFact1
                        [q] -> canonicalHOFactorization ub q
                        qs  -> canonicalHOFactorization ub (VHO qs h)
               | head xs == i1 ->
                   case tail xs of
-                    []  -> Right c1
+                    []  -> Right cFact1
                     [v] -> canonicalHOFactorization ub v
                     vs  -> canonicalHOFactorization ub (VHO vs h)
               | last xs == i1 ->
-                  Right c1
+                  Right cFact1
               | otherwise ->
                   Right [(VHO xs h, VInt 1)]
 
@@ -310,10 +319,12 @@ canonicalHOFactorization ub val = case val of
                 hx    = head xs
             in canonicalHOFactorization ub (VHO [hx, hx] hPrev)
 
-        -- Power of a power: (a^b)^c => a^(b*c)
+        -- Power of a power: (a^b)^c => a^(b*c) when b*c collapses/simplifies
         | h == hoExp, length xs == 2, VHO [a, b] h' <- head xs, h' == hoExp ->
             case tail xs of
-              [c] -> let bTimesC = multExp ub b c in canonicalHOFactorization ub (VHO [a, bTimesC] hoExp)
+              [c] -> case multExp ub b c of
+                       VHO _ hm | hm == hoMult -> Right [(VHO [a, b] hoExp, c)]
+                       bTimesC                 -> canonicalHOFactorization ub (VHO [a, bTimesC] hoExp)
               _   -> factorExpExpr ub (head xs) (tail xs)
 
         -- Division by zero check
@@ -330,7 +341,7 @@ canonicalHOFactorization ub val = case val of
 
         -- Multiplication containing zero
         | h == hoMult, any isZero xs ->
-            Right c0
+            Right cFact0
 
         -- Addition filtering zeros
         | h == hoAdd, any isZero xs ->
@@ -348,8 +359,32 @@ canonicalHOFactorization ub val = case val of
                then canonicalHOFactorization ub (head xs')
                else canonicalHOFactorization ub (VHO xs' hoSub)
 
+        -- Modulo by zero check
+        | h == hoMod, any isZero (tail xs) ->
+            Left "Modulo by zero is undefined"
+
+        -- Negative modulus check
+        | h == hoMod, any (\x -> isInteger x && getIntegerValue x < 0) (tail xs) ->
+            Left "Negative modulus is not permitted"
+
+        -- Modular reduction for hoMod
+        | h == hoMod, length xs >= 2 ->
+            let modStep a mV
+                  | mV == i0 = Left "Modulo by zero is undefined"
+                  | isInteger mV, let mI = getIntegerValue mV, mI > 0 =
+                      case valueMod a mI of
+                        Just r  -> Right (VInt r)
+                        Nothing -> Right (VHO [a, mV] hoMod)
+                  | isInteger mV = Left "Negative modulus is not permitted"
+                  | otherwise = Right (VHO [a, mV] hoMod)
+            in do
+              res <- foldlM modStep (head xs) (tail xs)
+              if res == VHO xs hoMod
+                then Right [(vSimplified, VInt 1)]
+                else canonicalHOFactorization ub res
+
         -- End match optimizations
-        | h /= hoSub, h /= hoAdd, endMatch xs [i1] ->
+        | h /= hoSub, h /= hoAdd, h /= hoMod, endMatch xs [i1] ->
             if length xs == 1
             then canonicalHOFactorization ub i1
             else canonicalHOFactorization ub $ VHO (reverse $ drop 1 $ reverse xs) h
@@ -371,7 +406,7 @@ canonicalHOFactorization ub val = case val of
         -- Rule for i1 in towers (h >= hoExp): [3, 5, 1, 8, 9] => [3, 5]
         | isExpOrHigher h, Just oneIdx <- findFirstValueIndex (== i1) xs ->
             if oneIdx == 0
-            then Right c1
+            then Right cFact1
             else let truncated = take oneIdx xs
                  in if length truncated == 1
                     then canonicalHOFactorization ub (head truncated)
@@ -379,11 +414,11 @@ canonicalHOFactorization ub val = case val of
 
         -- Rule 5: 0 ^ x = 0 (for h >= hoExp when 1st element is 0)
         | isExpOrHigher h, isZero (head xs) ->
-            Right c0
+            Right cFact0
 
         -- Rule 6: b ^ 0 = 1 (for h >= hoExp when 2nd element is 0)
         | isExpOrHigher h, length xs >= 2, isZero (xs !! 1) ->
-            Right c1
+            Right cFact1
 
         -- Rule 7: Zero occurring at 3rd position or later (0-indexed >= 2)
         | isExpOrHigher h, Just zeroIdx <- findFirstValueIndex isZero xs, zeroIdx >= 2 ->
@@ -398,7 +433,7 @@ canonicalHOFactorization ub val = case val of
             in case towerSimplified of
                  VHO [b, e] hExp | hExp == hoExp ->
                    factorExpExpr ub b [e]
-                 VHO (b:es) hExp | hExp == hoExp ->
+                 VHO (_:_) hExp | hExp == hoExp ->
                    Right [(towerSimplified, VInt 1)]
                  VInt n -> canonicalHOFactorization ub (VInt n)
                  v      -> Right [(v, VInt 1)]
@@ -471,12 +506,13 @@ canonicalHOFactorization ub val = case val of
                           if a < b
                           then Left "Negative subtraction result is not allowed in Lutu"
                           else if a == b
-                          then Right c0
+                          then Right cFact0
                           else if any isXExpr xs
                                then do
                                  validateDescendingXTerms xs
                                  Right [(vSimplified, VInt 1)]
                                else Right [(vSimplified, VInt 1)]
+                        _ -> Right [(vSimplified, VInt 1)]
                       else if any isXExpr xs
                       then do
                         validateDescendingXTerms xs
@@ -489,14 +525,35 @@ canonicalHOFactorization ub val = case val of
                 case e of
                   VInt 1 -> canonicalHOFactorization ub b
                   VInt 2 -> canonicalHOFactorization ub (VHO [b, b] (addHOLevel h (-1)))
-                  _      -> Right [(vSimplified, VInt 1)]
+                  _      -> case (b, e, h) of
+                              (VInt bVal, VInt eVal, VInt hVal)
+                                | Just res <- evalSmallHyperOp ub bVal eVal hVal ->
+                                    canonicalHOFactorization ub (VInt res)
+                              _ -> Right [(vSimplified, VInt 1)]
+              _ | isInteger h, h > hoExp, length xs >= 3, last xs == i2 ->
+                let hPrev       = addHOLevel h (-1)
+                    front       = init (init xs)
+                    hx          = last (init xs)
+                    demotedTail = collapseVHO ub (VHO [hx, hx] hPrev)
+                in canonicalHOFactorization ub (VHO (front ++ [demotedTail]) h)
+              _ | VInt hVal <- h, h > hoExp, length xs >= 3
+                , VInt bVal <- last (init xs), VInt eVal <- last xs
+                , Just res <- evalSmallHyperOp ub bVal eVal hVal ->
+                let front = init (init xs)
+                in canonicalHOFactorization ub (VHO (front ++ [VInt res]) h)
               _ -> Right [(vSimplified, VInt 1)]
 
         | otherwise ->
             Right [(vSimplified, VInt 1)]
 
-  VRng mb e step ml apFlag mh ->
-    case (mb, mh) of
+  VRng rd ->
+    let mb = rngStart rd
+        e = rngEnd rd
+        step = rngStep rd
+        ml = rngTermCount rd
+        apFlag = rngKind rd == ArithmeticRange
+        mh = rngHyperOp rd
+    in case (mb, mh) of
       -- 1) Repetition Range (from 'mo')
       (Just b, Just (h, _, _)) | (step == i0 || isZero step), Just n <- ml ->
         canonicalHOFactorization ub (VHO [b, n] (addHOLevel h 1))
@@ -504,31 +561,144 @@ canonicalHOFactorization ub val = case val of
         canonicalHOFactorization ub (VHO [b, n] hoTet)
 
       -- 2) Arithmetic Progression Sum under hoAdd
-      (Just b, Just (h, _, _)) | h == hoAdd, apFlag, isInteger b, isInteger e, isInteger step ->
-        let bVal = getIntegerValue b
-            eVal = getIntegerValue e
-            sVal = getIntegerValue step
-        in if sVal >= 1 && bVal <= eVal && (eVal - bVal) `mod` sVal == 0
-           then let k = (eVal - bVal) `div` sVal + 1
-                    s = (k * (bVal + eVal)) `div` 2
+      (Just b, Just (h, _, _)) | h == hoAdd, apFlag ->
+        case (b, e, step) of
+          (VInt bVal, VInt eVal, VInt sVal)
+            | sVal >= 1, bVal <= eVal ->
+                let remVal = (eVal - bVal) `mod` sVal
+                    e'Val = eVal - remVal
+                    k = (e'Val - bVal) `div` sVal + 1
+                    s = (k * (bVal + e'Val)) `div` 2
                     ubLim = 10 ^ (min 14 ub)
                 in if s <= ubLim
                    then canonicalHOFactorization ub (VInt s)
                    else Right [(val, VInt 1)]
-           else Right [(val, VInt 1)]
+            | sVal >= 1, bVal > eVal ->
+                let remVal = (bVal - eVal) `mod` sVal
+                    e'Val = eVal + remVal
+                    k = (bVal - e'Val) `div` sVal + 1
+                    s = (k * (bVal + e'Val)) `div` 2
+                    ubLim = 10 ^ (min 14 ub)
+                in if s <= ubLim
+                   then canonicalHOFactorization ub (VInt s)
+                   else Right [(val, VInt 1)]
+          -- Symbolic Arithmetic Sum (e.g. g63 to g64, or large bounds)
+          _ ->
+            let e' = rangeTerminalEnd rd
+                count = VHO [VHO [VHO [e', b] hoSub, step] hoDiv, i1] hoAdd
+                sumTerms = VHO [b, e'] hoAdd
+                closedForm = VHO [VHO [count, sumTerms] hoMult, i2] hoDiv
+            in Right [(closedForm, VInt 1)]
 
-      -- 3) Factorial product under hoMult
-      (Just b, Just (h, _, _)) | h == hoMult, apFlag, b == i1, step == i1, isInteger e ->
-        let eVal = getIntegerValue e
-            ubLim = 10 ^ (min 14 ub)
-        in if eVal >= 1 && eVal <= 14 && product [1..eVal] <= ubLim
-           then canonicalHOFactorization ub (VInt (product [1..eVal]))
-           else Right [(val, VInt 1)]
+      -- 3) Factorial / Falling Factorial product under hoMult
+      (Just b, Just (h, _, _)) | h == hoMult, apFlag, step == i1 ->
+        case (b, e) of
+          (VInt 1, VInt eVal)
+            | eVal >= 1 && eVal <= 14 ->
+                let p = product [1..eVal]
+                    ubLim = 10 ^ (min 14 ub)
+                in if p <= ubLim
+                   then canonicalHOFactorization ub (VInt p)
+                   else Right [(val, VInt 1)]
+          (VInt bVal, VInt eVal)
+            | bVal > 1, eVal >= bVal, eVal <= 14 ->
+                let p = product [bVal..eVal]
+                    ubLim = 10 ^ (min 14 ub)
+                in if p <= ubLim
+                   then canonicalHOFactorization ub (VInt p)
+                   else Right [(val, VInt 1)]
+          _ | b == i1 -> Right [(val, VInt 1)]
+            | otherwise ->
+                let eFact = VRng (RangeDef (Just i1) e i1 Nothing ArithmeticRange (Just (hoMult, [], True)))
+                    bMinus1 = case b of
+                      VInt bVal -> VInt (bVal - 1)
+                      _         -> VHO [b, i1] hoSub
+                    bFact = VRng (RangeDef (Just i1) bMinus1 i1 Nothing ArithmeticRange (Just (hoMult, [], True)))
+                    quotExpr = VHO [eFact, bFact] hoDiv
+                in Right [(quotExpr, VInt 1)]
+
+      -- 4) Power Towers under hoExp
+      (Just b, Just (h, _, _)) | h == hoExp ->
+        if step == i0 || isZero step
+        then case ml of
+               Just n  -> canonicalHOFactorization ub (VHO [b, n] hoTet)
+               Nothing -> Right [(val, VInt 1)]
+        else Right [(val, VInt 1)]
 
       _ -> Right [(val, VInt 1)]
 
+  VChain bs hs
+    | [h] <- hs, h >= hoExp, not (any isEllipsis bs) ->
+        let bsSimplified = map (collapseVHO ub) bs
+        in case findFirstValueIndex (== i1) bsSimplified of
+             Just 0 -> Right cFact1
+             Just 1 -> canonicalHOFactorization ub (head bsSimplified)
+             Just k ->
+               let truncated = take k bsSimplified
+               in if length truncated >= 7
+                  then Right [(VChain truncated [h], VInt 1)]
+                  else canonicalHOFactorization ub (VHO truncated h)
+             Nothing ->
+               if length bsSimplified >= 7
+               then Right [(VChain bsSimplified [h], VInt 1)]
+               else canonicalHOFactorization ub (VHO bsSimplified h)
+    | otherwise ->
+        let bsSimplified = map (\b -> if isEllipsis b then b else collapseVHO ub b) bs
+        in Right [(VChain bsSimplified hs, VInt 1)]
+
+  VWeakHO xs h ->
+    let xsSimp = map (collapseVHO ub) xs
+        hSimp  = collapseVHO ub h
+    in case hSimp of
+         VInt hv | hv <= 4 ->
+           Left $ "Weak HO ('wO') is only defined for HO > 4, got HO = " ++ show hv ++ "."
+         VInt hv | all isInteger xsSimp && not (null xsSimp) ->
+           let lim = (10 :: Integer) ^ (fromIntegral (max 1 ub) :: Integer)
+               ints = map getIntegerValue xsSimp
+               foldWeak _ [a] = Just a
+               foldWeak curLim (a:b:rest) = do
+                 ab <- evalWeakHOBinary curLim hv a b
+                 foldWeak curLim (ab : rest)
+               foldWeak _ [] = Nothing
+           in case foldWeak lim ints of
+                Just res | res <= lim -> canonicalHOFactorization ub (VInt res)
+                _ -> Right [(VWeakHO xsSimp hSimp, VInt 1)]
+         _ -> Right [(VWeakHO xsSimp hSimp, VInt 1)]
+
   _ ->
     Right [(val, VInt 1)]
+
+evalBoundedPowInt :: Integer -> Integer -> Integer -> Maybe Integer
+evalBoundedPowInt _ _ 0 = Just 1
+evalBoundedPowInt _ 1 _ = Just 1
+evalBoundedPowInt lim a 1 = if abs a <= lim then Just a else Nothing
+evalBoundedPowInt lim 0 b = if b > 0 && 0 <= lim then Just 0 else Nothing
+evalBoundedPowInt lim a b
+  | b < 0 = Nothing
+  | abs a >= 2 && fromIntegral b * log (fromIntegral (abs a) :: Double) > log (fromIntegral lim :: Double) + 0.1 = Nothing
+  | otherwise =
+      let res = a ^ b
+      in if abs res <= lim then Just res else Nothing
+
+evalWeakHOBinary :: Integer -> Integer -> Integer -> Integer -> Maybe Integer
+evalWeakHOBinary lim h a b
+  | h == 3 = evalBoundedPowInt lim a b
+  | h < 3  = Nothing
+  | b < 0  = Nothing
+  | b == 0 = if 1 <= lim then Just 1 else Nothing
+  | b == 1 = if abs a <= lim then Just a else Nothing
+  | a == 1 = if 1 <= lim then Just 1 else Nothing
+  | a == 0 = if 1 <= lim then Just 1 else Nothing
+  | h == 4 = do
+      -- Weak tetration collapses to left-associative (((a^a)^a)...) = a^(a^(b-1))
+      e <- evalBoundedPowInt lim a (b - 1)
+      evalBoundedPowInt lim a e
+  | otherwise = go (b - 1) a
+  where
+    go 0 acc = if abs acc <= lim then Just acc else Nothing
+    go remCopies acc = do
+      nextAcc <- evalWeakHOBinary lim (h - 1) acc a
+      go (remCopies - 1) nextAcc
 
 evalSmallBirdArray :: Int -> [Value] -> Maybe Integer
 evalSmallBirdArray ub xs = case xs of
@@ -547,10 +717,19 @@ evalSmallBirdArray ub xs = case xs of
   [VInt 2, VInt 2, VSep _, VInt 2] ->
       Just 4
 
-  [VInt 2, VInt 2, VHyperSep _ _, VInt 2] ->
+  [VInt 2, VInt 2, VHyperSep _ _ _, VInt 2] ->
       Just 4
 
   [VInt 2, VInt 2, VAngleSep _, VInt 2] ->
+      Just 4
+
+  [VInt 2, VInt 2, VCircleSep _ _, VInt 2] ->
+      Just 4
+
+  [VInt 2, VInt 2, VGeometricSep _ _ _, VInt 2] ->
+      Just 4
+
+  [VInt 2, VInt 2, VBANOp _ _ _, VInt 2] ->
       Just 4
 
   (VInt a : VInt 1 : _) | a > 0 ->
@@ -581,17 +760,31 @@ evalHyperOpArray ub a b 2 =
       tower2 <- evalSafeExp ub a a
       evalSafeExp ub a tower2
     4 | a == 2 ->
-      let ubLim = 10 ^ (min 14 (max 6 ub))
-      in if 65536 <= ubLim then Just 65536 else Nothing
+      let ubLim = (10 :: Integer) ^ (min 14 (max 6 ub))
+      in if (65536 :: Integer) <= ubLim then Just 65536 else Nothing
     _ -> Nothing
 evalHyperOpArray ub a b 3 =
   case b of
     2 -> evalHyperOpArray ub a a 2
     _ -> Nothing
 evalHyperOpArray ub 2 2 _ =
-  let ubLim = 10 ^ (min 14 (max 6 ub))
-  in if 4 <= ubLim then Just 4 else Nothing
+  let ubLim = (10 :: Integer) ^ (min 14 (max 6 ub))
+  in if (4 :: Integer) <= ubLim then Just 4 else Nothing
 evalHyperOpArray _ _ _ _ = Nothing
+
+evalSmallHyperOp :: Int -> Integer -> Integer -> Integer -> Maybe Integer
+evalSmallHyperOp ub a b h
+  | h < 3 || a < 0 || b < 0 = Nothing
+  | h == 3    = if canEvalPower ub a b then Just (a ^ b) else Nothing
+  | a == 0    = Just 0
+  | a == 1    = Just 1
+  | b == 0    = Just 1
+  | b == 1    = Just a
+  | b == 2    = evalSmallHyperOp ub a a (h - 1)
+  | b <= 10   = do
+      inner <- evalSmallHyperOp ub a (b - 1) h
+      evalSmallHyperOp ub a inner (h - 1)
+  | otherwise = Nothing
 
 endMatch :: [Value] -> [Value] -> Bool
 endMatch xs ts = if length xs < length ts
@@ -657,10 +850,15 @@ combineExpStep ub base expVal = case (base, expVal) of
     | Just (p, k) <- getPrimePower bVal, k > 1 ->
         let kTimesE = k * eVal
         in case getPrimePower kTimesE of
-             Just (p2, k2) | canEvalPower ub p2 k2 ->
+             Just (p2, k2) | not (canEvalPower ub p2 k2) ->
                normalizeHO (VHO [VInt p, VInt p2, VInt k2] hoExp)
              _ -> normalizeHO (VHO [VInt p, VInt kTimesE] hoExp)
     | otherwise -> normalizeHO (VHO [VInt bVal, VInt eVal] hoExp)
+  (VHO [a, b] h1, _)
+    | h1 == hoExp ->
+        case multExp ub b expVal of
+          VHO _ hm | hm == hoMult -> normalizeHO (VHO (base : flattenTower expVal) hoExp)
+          bTimesE                 -> combineExpStep ub a bTimesE
   (VInt bVal, expT)
     | Just (p, k) <- getPrimePower bVal ->
         let (pE, restE) = case expT of
@@ -791,28 +989,6 @@ subtractFactorLists ub num den =
     isNegativeExp (VHO xs h)     | h == hoAdd  = all isNegativeExp xs
     isNegativeExp _                            = False
 
--- Find Greatest Common Factor (GCF) across term factor lists
-findGCF :: Int -> [[(Value, Value)]] -> [(Value, Value)]
-findGCF _ [] = []
-findGCF ub (f:fs) =
-  let baseMap fList = M.fromList fList
-      commonBases = foldl' (\acc fList -> M.intersectionWith (minExp ub) acc (baseMap fList)) (baseMap f) fs
-  in cleanAndSort (M.toList commonBases)
-  where
-    minExp _ (VInt e1) (VInt e2) = VInt (min e1 e2)
-    minExp _ e1 e2               = if e1 == e2 then e1 else VInt 0
-
--- Subtract GCF factors from a term's factor list
-subtractGCF :: [(Value, Value)] -> [(Value, Value)] -> [(Value, Value)]
-subtractGCF termFactors gcfFactors =
-  let gcfMap = M.fromList gcfFactors
-      subGCF (b, e) = case M.lookup b gcfMap of
-                        Just (VInt ge) -> case e of
-                                            VInt te -> (b, VInt (te - ge))
-                                            _       -> (b, e)
-                        _              -> (b, e)
-  in cleanAndSort (map subGCF termFactors)
-
 -- Reconstruct a Value from a factor list
 reconstructValue :: Int -> [(Value, Value)] -> Value
 reconstructValue ub factors
@@ -863,12 +1039,12 @@ partitionFactors ub ((b, e):fs) limit =
            Just p  -> (p : evals, syms)
            Nothing -> (evals, normalizeHO (VHO [b, eFolded] hoExp) : syms)
        (VX, VInt 1) -> (evals, VX : syms)
-       (VX, eVal)   -> (evals, normalizeHO (VHO [VX, eFolded] hoExp) : syms)
+       (VX, _)      -> (evals, normalizeHO (VHO [VX, eFolded] hoExp) : syms)
        (bVal, VInt 1) -> (evals, bVal : syms)
        (bVal, _)      -> (evals, normalizeHO (VHO [bVal, eFolded] hoExp) : syms)
 
 foldExponent :: Int -> Value -> Value -> Value
-foldExponent ub b (VInt eVal)
+foldExponent _ b (VInt eVal)
   | VInt bVal <- b, bVal >= 2 =
       case getPowerK bVal eVal of
         Just k | k == bVal -> VHO [b, VInt 3] hoTet
@@ -1076,10 +1252,215 @@ getExactLog b a
   where go 1 acc = Just acc
         go n acc = if n `mod` b == 0 then go (n `div` b) (acc + 1) else Nothing
 
-canonicalizeLog :: Int -> Value -> Value -> Result Value
-canonicalizeLog u base bVal =
-  let logExpr = VHO [base, bVal] hoLog
-  in canonicalize u logExpr
+--------------------------------------------------------------------------------
+-- Modular Arithmetic Engine (used by xi and range terminal-end refinement)
+--------------------------------------------------------------------------------
+powMod :: Integer -> Integer -> Integer -> Integer
+powMod _ _ 1 = 0
+powMod base expVal m = go (base `mod` m) expVal 1
+  where
+    go _ 0 acc = acc
+    go b e acc
+      | even e    = go ((b * b) `mod` m) (e `div` 2) acc
+      | otherwise = go ((b * b) `mod` m) (e `div` 2) ((acc * b) `mod` m)
+
+extGcd :: Integer -> Integer -> (Integer, Integer, Integer)
+extGcd a 0 = (a, 1, 0)
+extGcd a b =
+  let (g, x1, y1) = extGcd b (a `mod` b)
+  in (g, y1, x1 - (a `div` b) * y1)
+
+crtPairs :: [(Integer, Integer)] -> Maybe Integer
+crtPairs [] = Just 0
+crtPairs ((r0, m0):rest) = fmap fst $ foldM step (r0 `mod` m0, m0) rest
+  where
+    step (r1, m1) (r2, m2) =
+      let (g, inv, _) = extGcd m1 m2
+      in if g /= 1
+           then Nothing
+           else let diff = (r2 - r1) `mod` m2
+                    k    = (diff * inv) `mod` m2
+                    m'   = m1 * m2
+                in Just ((r1 + m1 * k) `mod` m', m')
+
+-- | Conservative lower bound on an integer-valued expression, capped at 'cap'.
+valueLowerBoundCap :: Integer -> Value -> Maybe Integer
+valueLowerBoundCap cap val = case val of
+  VInt n | n >= 0 -> Just (min cap n)
+  VHO [x] _       -> valueLowerBoundCap cap x
+  VHO xs h
+    | h == hoAdd -> do
+        lbs <- mapM (valueLowerBoundCap cap) xs
+        Just (min cap (sum lbs))
+    | h == hoMult -> do
+        lbs <- mapM (valueLowerBoundCap cap) xs
+        if 0 `elem` lbs then Just 0 else Just (min cap (product lbs))
+    | h >= hoExp, (b:es) <- xs, not (null es) -> do
+        lbB <- valueLowerBoundCap cap b
+        lbEs <- mapM (valueLowerBoundCap cap) es
+        if all (>= 1) lbEs
+          then if h > hoExp && lbB >= 2 && any (>= 2) lbEs
+                 then Just cap
+                 else if lbB == 0 then Just 0
+                 else if lbB == 1 then Just 1
+                 else if head lbEs >= 1 then Just (min cap (safePowCap cap lbB (head lbEs)))
+                 else Just lbB
+          else if h == hoExp && es == [i0]
+                 then Just (min cap 1)
+                 else Nothing
+  VRng rd
+    | Just (h, _, _) <- rngHyperOp rd
+    , Just b <- rngStart rd
+    , h >= hoMult
+    , isRangePositiveBounds rd ->
+        valueLowerBoundCap cap b
+  VChain bs hs
+    | all (\h -> isInteger h && h >= hoMult) hs
+    , not (null bs) -> do
+        lbs <- mapM (valueLowerBoundCap cap) (filter (\t -> case t of VEll _ -> False; _ -> True) bs)
+        if all (>= 1) lbs then Just (head lbs) else Nothing
+  _ -> Nothing
+  where
+    safePowCap lim b e
+      | e <= 0    = 1
+      | b <= 1    = b
+      | otherwise = go b e 1
+      where
+        go _ 0 acc = acc
+        go p n acc
+          | p >= lim && n > 0 = lim
+          | odd n && acc * p >= lim = lim
+          | otherwise =
+              let acc' = if odd n then min lim (acc * p) else acc
+                  n'   = n `div` 2
+              in if n' == 0 then acc'
+                 else go (min lim (p * p)) n' acc'
+
+isRangePositiveBounds :: RangeDef -> Bool
+isRangePositiveBounds rd = case (rngStart rd, rngEnd rd, rngStep rd) of
+  (Just (VInt b), VInt e, VInt s) -> b >= 1 && e >= 1 && s >= 1
+  (Just b, VInt e, VInt s)        -> e >= 1 && s >= 1 && valueLowerBoundCap 1 b >= Just 1
+  _                               -> False
+
+-- | Compute (val mod m) for m > 0 cleanly across concrete integers, towers, tetration, and ranges.
+valueMod :: Value -> Integer -> Maybe Integer
+valueMod val m
+  | m <= 0 = Nothing
+  | otherwise = case val of
+      VInt n | n >= 0 -> Just (n `mod` m)
+      VInt _          -> Nothing
+      _ | m == 1 -> if isJust (valueLowerBoundCap 0 val) then Just 0 else Nothing
+      VHO [x] _ -> valueMod x m
+      VHO xs h
+        | h == hoAdd -> do
+            rs <- mapM (`valueMod` m) xs
+            Just (sum rs `mod` m)
+        | h == hoSub, not (null xs) -> do
+            rs <- mapM (`valueMod` m) xs
+            Just (foldl1 (\a b -> (a - b) `mod` m) rs)
+        | h == hoMult ->
+            let step acc x
+                  | acc == 0 && isJust (valueLowerBoundCap 0 x) = Just 0
+                  | otherwise = do
+                      rx <- valueMod x m
+                      Just ((acc * rx) `mod` m)
+            in foldM step 1 xs
+        | h == hoMod, [a, VInt m'] <- xs, m' > 0, m' `mod` m == 0 ->
+            valueMod a m
+        | h == hoExp, (b:es) <- xs, not (null es) ->
+            let eVal = if length es == 1 then head es else VHO es hoExp
+            in expModValue m b eVal
+        | isInteger h, h >= hoTet, (b:rest) <- xs, not (null rest) ->
+            let hPrev = addHOLevel h (-1)
+                eVal  = if length rest == 1 then head rest else VHO rest h
+            in do
+              bm <- valueMod b m
+              case () of
+                _ | bm == 0, all (\t -> valueLowerBoundCap 1 t >= Just 1) rest -> Just 0
+                  | bm == 1, all (\t -> valueLowerBoundCap 0 t >= Just 0) rest -> Just (1 `mod` m)
+                  | eVal == i1 -> Just bm
+                  | eVal == i2 -> valueMod (VHO [b, b] hPrev) m
+                  | h == hoTet, VInt k <- eVal, k >= 3, m <= 1000000000 ->
+                      expModValue m b (VHO [b, VInt (k - 1)] hoTet)
+                  | otherwise -> Nothing
+      VRng rd -> case rngHyperOp rd of
+        Just (h, _, _)
+          | h >= hoExp, Just b <- rngStart rd, isRangePositiveBounds rd -> do
+              bm <- valueMod b m
+              if bm == 0 then Just 0
+              else if bm == 1 then Just (1 `mod` m)
+              else case (h == hoExp, rngKind rd, b, rngEnd rd, rngStep rd) of
+                (True, ArithmeticRange, VInt bI, VInt eI, VInt sI) | sI >= 1 ->
+                  let nextB = if bI <= eI then bI + sI else bI - sI
+                      hasMore = if bI <= eI then nextB <= eI else nextB >= eI
+                  in if not hasMore
+                     then Just (bI `mod` m)
+                     else expModValue m (VInt bI) (VRng (rd { rngStart = Just (VInt nextB) }))
+                _ -> Nothing
+          | h == hoMult, rngKind rd == ArithmeticRange, rngStep rd == i1
+          , Just (VInt bI) <- rngStart rd, VInt eI <- rngEnd rd, bI >= 0, eI >= 0 ->
+              let lo = min bI eI
+                  hi = max bI eI
+              in if hi - lo + 1 >= m
+                   then Just 0
+                   else if hi - lo <= 5000
+                        then Just (foldl' (\acc v -> (acc * v) `mod` m) (1 `mod` m) [lo .. hi])
+                        else Nothing
+          | h == hoAdd, rngKind rd == ArithmeticRange
+          , Just (VInt bI) <- rngStart rd, VInt eI <- rngEnd rd, VInt sI <- rngStep rd, sI >= 1 ->
+              let e' = if bI <= eI then eI - ((eI - bI) `mod` sI) else eI + ((bI - eI) `mod` sI)
+                  k  = abs (e' - bI) `div` sI + 1
+                  s  = (k * (bI + e')) `div` 2
+              in Just (s `mod` m)
+          | h == hoAdd -> do
+              terms <- rangeToValues 5000 rd
+              rs <- mapM (`valueMod` m) terms
+              Just (sum rs `mod` m)
+          | h == hoMult -> do
+              terms <- rangeToValues 5000 rd
+              rs <- mapM (`valueMod` m) terms
+              Just (foldl' (\acc r -> (acc * r) `mod` m) (1 `mod` m) rs)
+        _ -> Nothing
+      VChain bs (h:hs)
+        | not (any (\v -> case v of VEll _ -> True; _ -> False) bs)
+        , null hs || all (== h) hs ->
+            valueMod (VHO bs h) m
+        | isInteger h, h >= hoExp
+        , null hs || all (== h) hs
+        , not (null bs)
+        , all (\t -> case t of VEll _ -> True; _ -> valueLowerBoundCap 1 t >= Just 1) bs -> do
+            bm <- valueMod (head bs) m
+            if bm == 0 then Just 0
+            else if bm == 1 then Just (1 `mod` m)
+            else Nothing
+      _ -> Nothing
+
+expModValue :: Integer -> Value -> Value -> Maybe Integer
+expModValue m b eVal
+  | m == 1 = if isJust (valueLowerBoundCap 0 b) && isJust (valueLowerBoundCap 0 eVal) then Just 0 else Nothing
+  | otherwise = do
+      bm <- valueMod b m
+      case () of
+        _ | bm == 0, valueLowerBoundCap 1 eVal >= Just 1 -> Just 0
+          | bm == 0, eVal == i0 -> Just (1 `mod` m)
+          | bm == 1, valueLowerBoundCap 0 eVal >= Just 0 -> Just 1
+          | VInt e <- eVal, e >= 0 -> Just (powMod bm e m)
+          | m <= 1000000000, valueLowerBoundCap 0 eVal >= Just 0 -> do
+              let pf = canonicalFactorization m
+                  primePowerRem (p, k) =
+                    let pk = p ^ k
+                    in if bm `mod` p == 0
+                         then case eVal of
+                                VInt e | e >= 0 -> Just (powMod bm e pk, pk)
+                                _ | valueLowerBoundCap (toInteger k) eVal >= Just (toInteger k) -> Just (0, pk)
+                                  | otherwise -> Nothing
+                         else do
+                           let phiPK = p ^ (k - 1) * (p - 1)
+                           eRed <- valueMod eVal phiPK
+                           Just (powMod bm eRed pk, pk)
+              pairs <- mapM primePowerRem pf
+              crtPairs pairs
+          | otherwise -> Nothing
 
 --------------------------------------------------------------------------------
 -- Stateful, Memoized, Non-Looping Mathematical Comparison Engine
@@ -1134,6 +1515,49 @@ computeCompareValues v1 v2 = do
         ord <- computeCompareValues (VSig vB) other
         pure (case ord of GT -> LT; LT -> GT; EQ -> EQ)
 
+      (VFuncIter b1 i1', VFuncIter b2 i2') -> do
+        resI <- compareValues i1' i2'
+        if resI /= EQ then pure resI else compareValues b1 b2
+      (VFuncIter _ _, _)                   -> pure GT
+      (_, VFuncIter _ _)                   -> pure LT
+
+      (VPrimeSeq o1 c1, VPrimeSeq o2 c2)    -> pure (compare c1 c2 <> compare o1 o2)
+      (VPrimeSeq _ _, _)                   -> pure GT
+      (_, VPrimeSeq _ _)                   -> pure LT
+
+      (VDivSeq f1 o1 c1, VDivSeq f2 o2 c2) -> pure (compare c1 c2 <> compare f1 f2 <> compare o1 o2)
+      (VDivSeq _ _ _, _)                   -> pure GT
+      (_, VDivSeq _ _ _)                   -> pure LT
+
+      (VWeakHO xs1 h1, VWeakHO xs2 h2)     -> do
+        resH <- compareValues h1 h2
+        if resH /= EQ then pure resH else pure (compare xs1 xs2)
+      (VWeakHO _ _, _)                     -> pure GT
+      (_, VWeakHO _ _)                     -> pure LT
+
+      (VFGHIter f1 b1 c1, VFGHIter f2 b2 c2) -> do
+        resF <- compareValues f1 f2
+        if resF /= EQ then pure resF else do
+          resC <- compareValues c1 c2
+          if resC /= EQ then pure resC else compareValues b1 b2
+      (VFGHIter _ _ _, _)                  -> pure GT
+      (_, VFGHIter _ _ _)                  -> pure LT
+
+      (VFGH f1 b1, VFGH f2 b2) -> do
+        resF <- compareValues f1 f2
+        if resF /= EQ then pure resF else compareValues b1 b2
+      (VFGH _ _, _)                        -> pure GT
+      (_, VFGH _ _)                        -> pure LT
+
+      (VFactIter b1 c1, VFactIter b2 c2) -> do
+        resC <- compareValues c1 c2
+        if resC /= EQ then pure resC else compareValues b1 b2
+      (VFactIter _ _, _)                   -> pure GT
+      (_, VFactIter _ _)                   -> pure LT
+      (VOrdinal o1, VOrdinal o2)           -> pure (compare o1 o2)
+      (VOrdinal _, _)                      -> pure GT
+      (_, VOrdinal _)                      -> pure LT
+
       (VArNo xs1 t1, VArNo xs2 t2)
         | (t1 == BEAF || t1 == BAN) && (t2 == BEAF || t2 == BAN) -> compareBEAFArrays xs1 xs2
         | t1 == Graham && t2 == Graham                           -> compareGrahamArrays xs1 xs2
@@ -1143,8 +1567,12 @@ computeCompareValues v1 v2 = do
       (_, VArNo _ _)                       -> pure LT
 
       _ | isSeparatorVal v1 && isSeparatorVal v2 -> compareSeparators v1 v2
-      (VHyperSep _ _, _)                   -> pure GT
-      (_, VHyperSep _ _)                   -> pure LT
+      (VBANOp _ _ _, _)                    -> pure GT
+      (_, VBANOp _ _ _)                    -> pure LT
+      (VGeometricSep _ _ _, _)             -> pure GT
+      (_, VGeometricSep _ _ _)             -> pure LT
+      (VCircleSep _ _, _)                  -> pure GT
+      (_, VCircleSep _ _)                  -> pure LT
       (VAngleSep _, _)                     -> pure GT
       (_, VAngleSep _)                     -> pure LT
       (VSep _, _)                          -> pure GT
@@ -1168,9 +1596,15 @@ computeCompareValues v1 v2 = do
       (VHO _ _, VInt _)                    -> pure GT
       (VInt _, VHO _ _)                    -> pure LT
 
-      (VRng _ _ _ _ _ _, VRng _ _ _ _ _ _) -> pure (compare v1 v2)
-      (VRng _ _ _ _ _ _, VInt _)          -> pure GT
-      (VInt _, VRng _ _ _ _ _ _)          -> pure LT
+      (VRng _, VRng _) -> pure (compare v1 v2)
+      (VRng _, VInt _) -> pure GT
+      (VInt _, VRng _) -> pure LT
+      (VChain _ _, VChain _ _) -> pure (compare v1 v2)
+      (VChain _ _, _)          -> pure GT
+      (_, VChain _ _)          -> pure LT
+      (VList _, VList _) -> pure (compare v1 v2)
+      (VList _, _)       -> pure GT
+      (_, VList _)       -> pure LT
 
       _                                   -> pure (compare v1 v2)
 
@@ -1240,11 +1674,14 @@ compareBEAFArrays xs ys = do
         ord -> pure ord
 
 isSeparatorVal :: Value -> Bool
-isSeparatorVal (VSep _)          = True
-isSeparatorVal (VLegn False _ _) = True
-isSeparatorVal (VHyperSep _ _)   = True
-isSeparatorVal (VAngleSep _)     = True
-isSeparatorVal _                 = False
+isSeparatorVal (VSep _)                = True
+isSeparatorVal (VLegn False _ _)       = True
+isSeparatorVal (VHyperSep _ _ _)       = True
+isSeparatorVal (VAngleSep _)           = True
+isSeparatorVal (VCircleSep _ _)        = True
+isSeparatorVal (VGeometricSep _ _ _)   = True
+isSeparatorVal (VBANOp _ _ _)          = True
+isSeparatorVal _                       = False
 
 findMaxSeparator :: [Value] -> Eval Value
 findMaxSeparator []     = error "findMaxSeparator: empty list"
@@ -1254,23 +1691,82 @@ findMaxSeparator (s:ss) = do
   ord <- compareSeparators s maxRest
   pure $ if ord == GT then s else maxRest
 
+splitOnSegmentSep :: [Value] -> [[Value]]
+splitOnSegmentSep [] = [[]]
+splitOnSegmentSep xs =
+  case break (== VSegmentSep) xs of
+    (seg, [])     -> [seg]
+    (seg, _:rest) -> seg : splitOnSegmentSep rest
+
+effectiveInner :: Integer -> [Value] -> [Value]
+effectiveInner c []   = [VInt c]
+effectiveInner _ lvls = lvls
+
+compareSegmentedInner :: [Value] -> [Value] -> Eval Ordering
+compareSegmentedInner in1 in2 = do
+  let segs1 = splitOnSegmentSep in1
+      segs2 = splitOnSegmentSep in2
+  case compare (length segs1) (length segs2) of
+    EQ  -> compareSegList segs1 segs2
+    ord -> pure ord
+  where
+    compareSegList [] [] = pure EQ
+    compareSegList (x:xs) (y:ys) = do
+      c <- compareSingleSeg x y
+      case c of
+        EQ  -> compareSegList xs ys
+        ord -> pure ord
+    compareSegList _ _ = pure EQ
+    compareSingleSeg [VArNo inner1 BAN] [VArNo inner2 BAN] = compareBEAFArrays inner1 inner2
+    compareSingleSeg s1 s2 = compareBEAFArrays s1 s2
+
 compareSeparators :: Value -> Value -> Eval Ordering
 compareSeparators s1 s2
   | s1 == s2  = pure EQ
   | otherwise = case (s1, s2) of
-      -- 0. Hyperseparators and Angle-bracketed separators dominate standard nested arrays and flat separators
-      (VHyperSep c1 n1, VHyperSep c2 n2) ->
-        if c1 == c2 then pure (compare n1 n2)
+      -- 00. Generalized VBANOp (level >= 11) dominates geometric separators, circle, angle, etc.
+      (VBANOp l1 c1 in1, VBANOp l2 c2 in2) ->
+        case compare l1 l2 of
+          EQ  -> compareSegmentedInner (effectiveInner c1 in1) (effectiveInner c2 in2)
+          ord -> pure ord
+      (VBANOp _ _ _, _)              -> pure GT
+      (_, VBANOp _ _ _)              -> pure LT
+
+      -- 0. Geometric separators dominate circle, angle-bracketed, hyperseparators, nested arrays and flat separators
+      (VGeometricSep sh1 c1 in1, VGeometricSep sh2 c2 in2) ->
+        case compare sh1 sh2 of
+          EQ  -> compareSegmentedInner (effectiveInner c1 in1) (effectiveInner c2 in2)
+          ord -> pure ord
+      (VGeometricSep sh1 c1 in1, VCircleSep c2 in2) ->
+        case compare sh1 CircleShape of
+          EQ  -> compareSegmentedInner (effectiveInner c1 in1) (effectiveInner c2 in2)
+          ord -> pure ord
+      (VCircleSep c1 in1, VGeometricSep sh2 c2 in2) ->
+        case compare CircleShape sh2 of
+          EQ  -> compareSegmentedInner (effectiveInner c1 in1) (effectiveInner c2 in2)
+          ord -> pure ord
+      (VGeometricSep _ _ _, _)       -> pure GT
+      (_, VGeometricSep _ _ _)       -> pure LT
+
+      -- 0a. Circle separators dominate angle-bracketed, hyperseparators, nested arrays and flat separators
+      (VCircleSep c1 in1, VCircleSep c2 in2) ->
+        compareSegmentedInner (effectiveInner c1 in1) (effectiveInner c2 in2)
+      (VCircleSep _ _, _)            -> pure GT
+      (_, VCircleSep _ _)            -> pure LT
+
+      -- 0b. Hyperseparators and Angle-bracketed separators dominate standard nested arrays and flat separators
+      (VHyperSep c1 n1 in1, VHyperSep c2 n2 in2) ->
+        if c1 == c2 then compareSegmentedInner (effectiveInner n1 in1) (effectiveInner n2 in2)
         else if c1 == '\\' && c2 == '/' then pure LT
         else pure GT
-      (VHyperSep _ _, VAngleSep _)   -> pure LT
-      (VAngleSep _, VHyperSep _ _)   -> pure GT
+      (VHyperSep _ _ _, VAngleSep _) -> pure LT
+      (VAngleSep _, VHyperSep _ _ _) -> pure GT
       (VAngleSep lvls1, VAngleSep lvls2) ->
-        compareListRightToLeft (reverse lvls1) (reverse lvls2)
-      (VHyperSep _ _, _)             -> pure GT
-      (_, VHyperSep _ _)             -> pure LT
-      (VAngleSep _, _)             -> pure GT
-      (_, VAngleSep _)             -> pure LT
+        compareSegmentedInner lvls1 lvls2
+      (VHyperSep _ _ _, _)           -> pure GT
+      (_, VHyperSep _ _ _)           -> pure LT
+      (VAngleSep _, _)               -> pure GT
+      (_, VAngleSep _)               -> pure LT
 
       -- 1. Nested array separator [A] vs Nested array separator [B]
       (VSep [VArNo inner1 BAN], VSep [VArNo inner2 BAN]) ->
@@ -1359,7 +1855,7 @@ compareExponents b1 e1 b2 e2 = case (b1, b2) of
       EQ -> pure (compare log1 log2)
       _  -> case compare log1 log2 of
               EQ  -> pure cE
-              ord -> if cE == ord then pure cE else pure (compare (fromIntegral base1 ** 1.0) (fromIntegral base2 ** 1.0))
+              ord -> if cE == ord then pure cE else pure (compare ((fromIntegral base1 :: Double) ** (1.0 :: Double)) ((fromIntegral base2 :: Double) ** (1.0 :: Double)))
   _ -> compareListRightToLeft [e1, b1] [e2, b2]
 
 logBase10 :: Integer -> Double
@@ -1400,8 +1896,11 @@ ubs v = case v of
             sig = product [ (p ^ (e + 1) - 1) `div` (p - 1) | (p, e) <- factors ]
         in VInt sig
 
-  VRng _ e _ ml _ mHO ->
-    let l = case ml of
+  VRng rd ->
+    let e = rngEnd rd
+        ml = rngTermCount rd
+        mHO = rngHyperOp rd
+        l = case ml of
               Just len -> len
               Nothing  -> case mHO of
                             Just (_, tl, _) | not (null tl) -> VInt (fromIntegral (length tl))
@@ -1414,6 +1913,9 @@ ubs v = case v of
               Nothing           -> hoMult
         nextH = addHOLevel h 1
     in VHO [maxElem, l] nextH
+
+  VList xs ->
+    VHO [maximum xs, VInt (fromIntegral (length xs))] hoMult
 
   VArNo xs arrType ->
     let v' = VArNo xs arrType
@@ -1428,7 +1930,52 @@ ubs v = case v of
   VSep _ ->
     v
 
+  VHyperSep _ _ _ ->
+    v
+
+  VAngleSep _ ->
+    v
+
+  VCircleSep _ _ ->
+    v
+
+  VGeometricSep _ _ _ ->
+    v
+
+  VBANOp _ _ _ ->
+    v
+
+  VSegmentSep ->
+    v
+
   VEll _ ->
+    v
+
+  VOrdinal _ ->
+    v
+
+  VFGH _ _ ->
+    v
+
+  VFGHIter _ _ _ ->
+    v
+
+  VFactIter _ _ ->
+    v
+
+  VFuncIter _ _ ->
+    v
+
+  VDivSeq _ _ _ ->
+    v
+
+  VPrimeSeq _ _ ->
+    v
+
+  VWeakHO _ _ ->
+    v
+
+  VChain _ _ ->
     v
 
   VX ->
@@ -1487,7 +2034,7 @@ computeSigma ub val = case val of
                 | otherwise ->
                     let pMinus1 = pVal - 1
                         ePlus1 = eVal + 1
-                    in if ePlus1 <= 20 && pVal ^ ePlus1 < 10^12
+                    in if ePlus1 <= 20 && pVal ^ ePlus1 < (10 :: Integer) ^ (12 :: Integer)
                        then (VInt (pVal ^ ePlus1 - 1), pMinus1)
                        else (VHO [VHO [VInt pVal, VInt ePlus1] hoExp, VInt 1] hoSub, pMinus1)
               (VInt pVal, generalE)

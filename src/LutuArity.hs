@@ -4,6 +4,7 @@ module LutuArity ( Arity(..), PeelType(..)
 where
 
 import LutuDefines ( NumericCombineMode(..)
+                   , RangeDef(..)
                    , Value(..)
                    , numericBaseVarName
                    , polyTermsHOVarName
@@ -18,6 +19,7 @@ import LutuState ( Eval
                  , liftResult
                  , modifyEnv
                  , throwLutuError
+                 , unpackSeqRanges
                  )
 
 import Data.List (intercalate)
@@ -28,6 +30,25 @@ data Arity = Arity { minA :: Int, maxA :: Maybe Int, peelOffType :: PeelType } d
 
 peelOffArity :: Arity -> Eval [Value]
 peelOffArity ar = do
+  st0 <- getEnv id
+  let rawWs = workingSeq st0
+      hasUnpackable = any (\v -> case v of VChain {} -> True; VList {} -> True; VRng {} -> True; _ -> False) rawWs
+  when hasUnpackable $ do
+    pendings0 <- possiblePendingEntries (peelOffType ar)
+    when (pendings0 + length rawWs < minA ar) $ do
+      let pendingIsAddOrMult = case (coeffPowerDgtPairs st0, combineDigits st0) of
+            ([], [1]) -> True
+            ([], [2]) -> True
+            _         -> False
+          defStart = if pendingIsAddOrMult then VInt 1 else VInt 2
+          unpackForArity =
+            if ar == arApplyHO
+              then concatMap (\v -> case v of
+                     VRng rd | rngStart rd == Nothing, rngHyperOp rd == Nothing ->
+                       unpackSeqRanges [VRng (rd { rngStart = Just defStart })]
+                     _ -> unpackSeqRanges [v]) rawWs
+              else unpackSeqRanges rawWs
+      modifyEnv $ \fr -> fr { workingSeq = unpackForArity, workingSeqCount = length unpackForArity }
   st <- getEnv id -- read the state once
   --  Front load the numbers. Say you need 3 and the digits spelled lampavdamval (85442558).  Split it into: 8544, 25 and 58
   --  Say you need two and the digits spell balbalma -> 8989, 5. What about zeroes?  balvalfam: fam doesn't make sense. So, a split into two would be bal, valfam -> 98, 8805
@@ -39,7 +60,7 @@ peelOffArity ar = do
       aPC     = addlPosArgs st
 
   -- Compute the possible pending parameters
-  possiblePendings <- possiblePendingEntries
+  possiblePendings <- possiblePendingEntries (peelOffType ar)
   let totalPossible = possiblePendings + seqLen
   when (totalPossible < minReq) $ 
     throwLutuError $ "Parsing violation in peelOffArity: Expected at least " 
@@ -82,7 +103,7 @@ peelOffArity ar = do
 
   -- commit updated sequence to state and clear the pending values
   modifyEnv $ \fr -> fr { workingSeq         = updatedSeq
-                        , workingSeqCount    = length updatedSeq
+                        , workingSeqCount    = adjSeqCount
                         , nonSimpleValues    = nonSimpleValues fr ++ newValues
                         , combineDigits      = []
                         , coeffPowerDgtPairs = []
@@ -93,7 +114,10 @@ peelOffArity ar = do
     MatchPull   -> do
                      let takeN = case maxA ar of
                                    Just mx -> mx
-                                   Nothing -> length updatedSeq
+                                   Nothing ->
+                                     if seqCt < seqLen && adjSeqCount >= minReq
+                                       then adjSeqCount
+                                       else length updatedSeq
                          n     = min takeN (length updatedSeq)
                      pull n updatedSeq
 
@@ -131,8 +155,8 @@ chunk digits = reverse $ cm [[]] $ ch digits
                                           else cm (d:r:rs) ds
                      cm ans    []     = ans
 
-possiblePendingEntries :: Eval Int
-possiblePendingEntries = do
+possiblePendingEntries :: PeelType -> Eval Int
+possiblePendingEntries pType = do
   st <- getEnv id
   let cd      = combineDigits st
       ncm     = numericCombineMode st
@@ -143,10 +167,15 @@ possiblePendingEntries = do
                   (_:_) -> 1
                   []    -> if null cd then 0 else length $ chunk cd
 
+      isVList (VList _) = True
+      isVList _         = False
+
   case () of
     _ | ncm == TruncDigitExpd    -> pure 1
       | seqCt > seqLen           -> error "Local error: sequence ct > length of seqVals in state"
       | seqCt == seqLen          -> pure ct
+      | seqCt == 0 && all isVList seqVals -> pure (min 1 ct)
+      | seqCt == 0 && pType == DoNotPull && null cd -> pure 0
       | (seqLen + length cd) < 2 -> throwLutuError $ "In possiblePendingEntries, an unnecessary comma morpheme (-k or -ko) was used. For brevity's sake, it should have been omitted"
       -- above this should factor in whether there are additional tokens or not
       | otherwise               -> pure $ min 1 ct -- a comma operator was used so we have at most 1 pending entry

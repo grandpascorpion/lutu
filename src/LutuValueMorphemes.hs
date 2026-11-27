@@ -3,7 +3,7 @@ module LutuValueMorphemes ( decodeSimpleValue
                           ) where
 
 import LutuDefines ( NumericCombineMode(..), SimpleValue(..), ValueMorphemeMode(..), Value(..)
-                   , digitMap, digitTrailModeMap, powerMap, powerTrailModeMap, isXExpr
+                   , digitMap, digitTrailModeMap, powerMap, powerTrailModeMap, isXExpr, isOrdinal
                    )
 
 import LutuState ( Eval, EvalFrame(..)
@@ -13,7 +13,7 @@ import LutuState ( Eval, EvalFrame(..)
                  , isEvenNumberOfDigits, atFinalToken
                  , processValue, processNewPower, processPowerExponent, processConnectivePower, processHyperOp
                  , setNumericCombineMode, setExplicitlyCombined
-                 , throwLutuError, evalSpecificApplyHO
+                 , throwLutuError, evalSpecificApplyHO, evalOrdinalHO
                  )
 
 import qualified Data.Map as M (lookup)
@@ -75,9 +75,11 @@ evalSimpleValue simpleValue = do
                                 else processValue d True >> setNumericCombineMode DigitCombining
                            Digit Truncated d   -> do
                               ws <- workingSeq <$> getEnv id
-                              if d >= 1 && d <= 9 && any isXExpr ws && length ws >= 2
-                                then evalSpecificApplyHO (VInt d) []
-                                else processValue d True
+                              if d >= 1 && d <= 9 && any isOrdinal ws
+                                then evalOrdinalHO (VInt d)
+                                else if d >= 1 && d <= 9 && any isXExpr ws && length ws >= 2
+                                  then evalSpecificApplyHO (VInt d) []
+                                  else processValue d True
                            Power AsIs      e   -> processNewPower e False >> setNumericCombineMode PowerCombining
                            _                   -> parseError "Digit AsIs/StartHyper/Truncated AND Power AsIs"
 

@@ -7,7 +7,7 @@ module LutuStateCache ( debugInit, debug, debugState, disableDebug
                          , disableTokenDisplay, enableTokenDisplay
                          ) where
 
-import LutuDefines ( DebugSink(..), Value )
+import LutuDefines ( DebugSink(..) )
 import LutuStateCore ( Eval, EvalState(..), FileStatus(..), get, gets, modify, liftIO, fmtPath, throwLutuError )
 
 import Control.Monad (when, forM_)
